@@ -13,7 +13,7 @@ A space for trying out product ideas with Claude Code.
 
 | Idea | Status |
 |---|---|
-| [Home screen](ideas/home-screen/): talk to your whole home from one screen by the door, plus a laptop window and a projector. The phone is the server too. | Version 3 built and tested here; ready to install on the phone |
+| [Home screen](ideas/home-screen/): talk to your whole home from one screen by the door, plus a laptop window, a projector, and Claude or any AI app. The phone is the server too. | Version 3 built and tested here; ready to install on the phone |
 
 ## Moved out
 

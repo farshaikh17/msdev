@@ -162,18 +162,23 @@ figcaption, small { color: var(--soft); font-size: .9em; }
 .bars b { font-weight: 650; font-variant-numeric: tabular-nums; }
 .intro { margin-bottom: var(--gap); }
 .joins { margin-bottom: calc(var(--gap) * 1.5); }
-.joins ul { list-style: none; margin-top: .4em; }
-.joins li { border-top: 2px solid #b9cbff55; }
-.joins li > button { width: 100%; display: flex; align-items: center; gap: .9em; border: 0; border-radius: 0; padding: .6em 0; }
-.joins li > button i { flex: none; width: 1.1em; height: 1.1em; border-radius: 50%; border: 2px solid var(--line); }
-.joins em { flex: none; font-style: normal; color: var(--soft); }
-.joins .on i { background: var(--lamp); border-color: var(--lamp); box-shadow: 0 0 .7em var(--lamp); }
-.joins .on em { color: var(--lamp); }
-.joins .bad i, .joins .bad em { color: var(--red); border-color: var(--red); }
+.joins > ul { list-style: none; margin-top: .4em; }
+.joins > ul > li { display: block; border-top: 2px solid #b9cbff55; }
+.joins > ul > li > button { width: 100%; display: flex; align-items: center; gap: .9em; border: 0; border-radius: 0; padding: .6em 0; }
+.joins > ul > li > button i { flex: none; width: 1.1em; height: 1.1em; border-radius: 50%; border: 2px solid var(--line); }
+.joins > ul > li > button em { flex: none; font-style: normal; color: var(--soft); }
+.joins > ul > .on > button i { background: var(--lamp); border-color: var(--lamp); box-shadow: 0 0 .7em var(--lamp); }
+.joins > ul > .on > button em { color: var(--lamp); }
+.joins > ul > .bad > button i, .joins > ul > .bad > button em { color: var(--red); border-color: var(--red); }
 .how { display: grid; gap: .7em; justify-items: start; padding: 0 0 1em 2em; max-width: 42em; }
 summary { min-height: 2.9em; display: flex; align-items: center; cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
 details, .laptop { width: 100%; }
 .laptop { display: grid; gap: .5em; justify-items: start; }
+.copy { display: flex; align-items: end; gap: .6em; width: 100%; }
+.copy .field { flex: 1; min-width: 0; }
+.how ol { margin: 0; padding-left: 1.3em; display: grid; gap: .5em; }
+.how .lines, .how form { width: 100%; }
+.how a:not(.button) { color: inherit; }
 .command { font-family: ui-monospace, monospace; font-size: .75em; overflow-wrap: anywhere; }
 .pad { display: grid; grid-template-columns: repeat(3, 3.6em); gap: .4em; flex: 1 0 100%; justify-content: center; }
 .pad button { padding: 0; text-align: center; height: 3.2em; }

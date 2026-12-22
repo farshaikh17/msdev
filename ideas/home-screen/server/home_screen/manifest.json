@@ -1,0 +1,11 @@
+{
+  "domain": "home_screen",
+  "name": "Home screen",
+  "codeowners": [],
+  "dependencies": ["http", "frontend", "websocket_api", "auth"],
+  "documentation": "https://github.com/farshaikh17/msdev",
+  "integration_type": "system",
+  "iot_class": "cloud_push",
+  "requirements": [],
+  "version": "1.0.0"
+}

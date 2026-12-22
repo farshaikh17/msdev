@@ -1,5 +1,6 @@
 // Everything the home can be joined to: what works, what's missing, and how to add it.
-import { button, canListen, el, hasEar, page, run, S } from "./ui.js";
+import { domain, nameOf } from "./model.js";
+import { button, canListen, copyLine, el, field, hasEar, page, run, S, toggle } from "./ui.js";
 
 const has = (...d) => S.hub.info.entries.filter((e) => d.includes(e.domain));
 const entry = (...d) => { const l = has(...d); return !l.length ? "off" : l.every((e) => ["loaded", "setup_in_progress", "not_loaded"].includes(e.state)) ? "on" : "bad"; };
@@ -7,7 +8,7 @@ const BRANDS = { tuya: "Tuya or Smart Life", hue: "Philips Hue", tplink: "TP-Lin
 
 /** [name, what it gives, state, steps, the integration to add (or a Home Assistant page)] */
 const list = () => {
-  const { hub } = S, { info, home } = hub, speaker = (k) => home.speakers.some((s) => s.kind === k), prefs = info.cloud?.prefs || {};
+  const { hub } = S, { info, home } = hub, speaker = (k) => home.speakers.some((s) => s.kind === k), link = info.link, open = link?.door === "connected";
   return [
     ["Talking", [
       ["Alexa", "Your Echo speaks and takes commands from this screen", speaker("alexa") ? "on" : entry("alexa_devices"), "Turn on two-step verification with an authenticator app in your Amazon account first. Then sign in with your Amazon email, password and the app's code.", "alexa_devices"],
@@ -15,6 +16,7 @@ const list = () => {
       ["AI helper", "Understands almost anything, in your own words, and can use your home", info.agents.length ? "on" : "off", "Get a key from Google AI Studio (aistudio.google.com) and paste it in. Google limits how much is free. One key can also do the listening and the voice.", "google_generative_ai_conversation"],
       ["Listening", "Press Talk and speak", canListen() ? "on" : "off", hasEar ? "Allow the microphone when the browser asks." : "This browser can't listen by itself. Add the AI helper, then choose it for speech-to-text in Home Assistant's voice assistant settings.", "page:/config/voice-assistants/assistants"],
       ["Wake word", "Say its name from across the room", entry("esphome"), "Put the free Kiosk Satellite app on the phone and turn on Voice Satellite in it. Then add it here with the address 127.0.0.1 and port 6053.", "esphome"],
+      ["Other AI tools", "Lets the AI helper use any app that has an MCP address", entry("mcp"), "Paste the MCP address of the other app. Then pick it in the AI helper's own settings.", "mcp"],
       ["Both speakers by voice", "Lets the wake word and the AI helper use Alexa and Google too", hub.states.has("script.hs_voice_everyone") || [...hub.states.keys()].some((id) => id.startsWith("script.hs_voice_")) || (hub.sample && has("automation").length) ? "on" : "off", home.speakers.length ? "One press. Press it again after adding another speaker." : "Connect Alexa or Google first.", home.speakers.length ? "do:link" : null],
     ]],
     ["Your things", [
@@ -30,14 +32,66 @@ const list = () => {
       ["Who's home", "People's phones say when they come and go", [...hub.states.values()].some((e) => e.id.startsWith("person.") && !["unknown", "unavailable"].includes(e.state)) ? "on" : "off", "Install the Home Assistant app on each person's own phone, sign in and allow location. It also gives them home screen widgets.", null],
       ["Photos when resting", null, "ask", "Put pictures in the photos folder in Home Assistant's media, then turn it on in Setup.", "page:/media-browser"],
     ]],
-    ["Showing up in the Alexa and Google Home apps", [
-      ["Home Assistant Link", "Everything here also appears as smart devices in both apps, so either can control it", info.cloud?.logged_in && (prefs.alexa_enabled || prefs.google_enabled) ? "on" : info.cloud?.logged_in ? "bad" : "off", info.cloud?.logged_in ? "You're signed in. Turn on Alexa and Google Assistant on that page." : "A paid subscription from the makers of Home Assistant, with a free trial. It's the dependable way. Everything else here works without it.", "page:/config/cloud"],
+    ["From anywhere, free", [
+      ["Your door", "One safe address on the internet that Google, Alexa and AI apps use to reach this home", !link ? "off" : open ? "on" : link.address ? "bad" : "off", null, "door"],
+      ["Claude and other AI apps", "They can see and control your home, and use these screens", open && link.ai ? "on" : "off", null, "ai"],
+      ["Google Home app", "Everything here shows up there as smart devices", !link?.google ? "off" : open && link.google_on !== false ? "on" : "bad", null, "google"],
+      ["Alexa app", "Everything here shows up there as smart devices", !link?.alexa ? "off" : open ? "on" : "bad", null, "alexa"],
+      ["What both apps see", "Leave out what they already have, so nothing shows twice", "ask", null, "seen"],
     ]],
   ];
 };
 
 const WORD = { on: "Working", bad: "Needs attention", off: "Not connected", ask: "" };
 let open = null;
+
+const steps = (...l) => el("ol", {}, l.map((x) => el("li", {}, x)));
+const web = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+const GUIDE = "https://github.com/farshaikh17/msdev/blob/claude/modest-franklin-satvh2/ideas/home-screen/README.md#from-anywhere-free";
+const TROUBLE = { taken: "This door belongs to another home. Make a new one.", "wrong address": "There's no door at this address.", "no answer": "The door isn't answering. Check the internet connection.", connecting: "Connecting" };
+
+/** The parts of the free link. Each returns what to show under its name. */
+const LINK = {
+  door(l) {
+    const save = async (address) => { if (await run(() => S.hub.setLink("door", { address }))) for (const wait of [1500, 4000]) setTimeout(() => S.hub.look?.(), wait); };
+    return [el("p", {}, "The phone calls out to it, so nothing is opened in your router. Only sign-in and these links work there, never the whole home. It runs on Cloudflare's free plan."),
+      l.address ? [copyLine("Door's address", l.address), l.door !== "connected" && el("p", {}, TROUBLE[l.door] || ""), button("Close the door", () => save(""), { class: "quiet", "data-key": "closeDoor" })]
+        : [el("p", {}, web(GUIDE, "The guide"), " shows how to make one."), el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); save(S.draft.doorAt); } }, field("doorAt", "Door's address", { placeholder: "https://home-door.example.workers.dev", required: true, inputmode: "url", autocapitalize: "off" }), el("button", { "data-key": "openDoor" }, "Connect"))]];
+  },
+  ai(l) {
+    if (l.door !== "connected") return LINK.first();
+    if (!l.ai) return [el("p", {}, "AI apps will be able to switch your devices, read what's on, and use notes, alarms, timers and messages here. Locks and cameras stay out."), button("Let AI apps in", () => run(() => S.hub.setLink("ai", { on: true }), "AI apps can sign in now"), { class: "go", "data-key": "aiOn" })];
+    return [copyLine("MCP address", `${l.address}/api/mcp`),
+      steps("In Claude, open Settings, Connectors, and add a custom connector.", "Paste this address. If it asks for an OAuth client, pick Claude's published identity.", "Sign in with your home's name and password."),
+      el("p", {}, "ChatGPT, Codex and other apps that take an MCP address work the same way."),
+      button("Stop letting AI apps in", () => run(() => S.hub.setLink("ai", { on: false }), "AI apps are out"), { class: "quiet", "data-key": "aiOff" })];
+  },
+  google(l) {
+    if (l.door !== "connected") return LINK.first();
+    const id = l.google || S.draft.googleId || "";
+    return [steps(["In the ", web("https://console.home.google.com/projects", "Google Home console"), ", make a project. Copy its project ID here."], "In the project, add a cloud-to-cloud integration, tick every device type and copy these lines into it. Any word works as the client secret. Add the scopes email and name, and save.", "In the Google Home app, press Add, Works with Google Home, then pick the one that starts with [test], and sign in to your home."),
+      el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); run(() => S.hub.setLink("apps", { google: S.draft.googleId.trim() }), "Saved"); } }, field("googleId", "Google project ID", { value: l.google, placeholder: "my-home-2ab12", autocapitalize: "off" }), el("button", { "data-key": "saveGoogle" }, "Save")),
+      id && copyLine("OAuth client ID", `https://oauth-redirect.googleusercontent.com/r/${id}`), copyLine("Authorization URL", `${l.address}/auth/authorize`), copyLine("Token URL", `${l.address}/auth/token`), copyLine("Cloud fulfillment URL", `${l.address}/api/google_assistant`),
+      el("p", {}, "After adding something new at home, say: Hey Google, sync my devices.")];
+  },
+  alexa(l) {
+    if (l.door !== "connected") return LINK.first();
+    return [el("div", { class: "row" }, el("span", {}, "Let the Alexa app in"), toggle("alexaOn", "Let the Alexa app in", l.alexa, () => run(() => S.hub.setLink("apps", { alexa: !l.alexa })))),
+      steps(["In the ", web("https://developer.amazon.com/alexa/console/ask", "Alexa developer console"), ", make a skill: English (IN), Smart Home, Provision your own. Copy its skill ID. Use the same Amazon account as your Echo."],
+        ["Amazon wants its own small relay. It's free, but the account asks for a card. Sign in to ", web("https://console.aws.amazon.com/cloudshell/home?region=eu-west-1", "AWS CloudShell"), ", paste the first line below with your skill ID in it, and it gives back the default endpoint for the skill."],
+        "In the skill, open Account linking and copy in the other lines. Any word works as the secret. Choose credentials in request body, and add the scope smart_home.",
+        "In the Alexa app, open More, Skills and Games, Your Skills, Dev. Enable your skill and sign in to your home."),
+      copyLine("Line for CloudShell", `curl -fsSL https://raw.githubusercontent.com/farshaikh17/msdev/claude/modest-franklin-satvh2/ideas/home-screen/alexa/link.sh -o link.sh && bash link.sh YOUR-SKILL-ID ${l.address}`),
+      copyLine("Authorization URI", `${l.address}/auth/authorize`), copyLine("Access token URI", `${l.address}/auth/token`), copyLine("Client ID", "https://layla.amazon.com/")];
+  },
+  seen(l) {
+    const { hub } = S, spoken = new Set(hub.shared.buttons.map((b) => b.id));
+    const all = [...hub.states.values()].filter((e) => l.shown.includes(domain(e.id)) && !l.never.includes(e.id) && !spoken.has(e.id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    return [el("p", {}, "If the Alexa app already has a lamp from its own brand, turn it off here. Locks, cameras, gates and garage doors are never shared."),
+      el("ul", { class: "lines" }, all.map((e) => { const on = !l.hidden.includes(e.id); return el("li", {}, el("span", {}, nameOf(e)), toggle(`seen:${e.id}`, `Share ${nameOf(e)}`, on, () => run(() => hub.setLink("apps", { hidden: on ? [...l.hidden, e.id] : l.hidden.filter((x) => x !== e.id) })))); }))];
+  },
+  first: () => [el("p", {}, "Set up your door first."), button("Your door", () => { open = "Your door"; S.draw(); }, { "data-key": "toDoor" })],
+};
 export function connectView() {
   const { hub } = S;
   const act = (name, how) => {
@@ -50,8 +104,9 @@ export function connectView() {
   };
   return [page("Connections",
     el("p", { class: "intro" }, "Sign-ins happen on Home Assistant's own pages. This screen never sees your passwords. The first time, it asks you to sign in there too."),
-    list().map(([title, rows]) => el("section", { class: "joins" }, el("h2", {}, title), el("ul", {}, rows.map(([name, gives, state, steps, how]) => el("li", { class: state },
+    list().map(([title, rows]) => el("section", { class: "joins" }, el("h2", {}, title), el("ul", {}, rows.map(([name, gives, state, said, how]) => el("li", { class: state },
       el("button", { type: "button", "aria-expanded": String(open === name), "data-key": `open:${name}`, onclick: () => { open = open === name ? null : name; S.draw(); } }, el("i"), el("span", { class: "what" }, el("b", {}, name), gives && el("span", {}, gives)), el("em", {}, WORD[state])),
-      open === name && el("div", { class: "how" }, el("p", {}, steps), act(name, how))))))),
+      open === name && el("div", { class: "how" }, LINK[how] ? (hub.info.link ? LINK[how](hub.info.link) : el("p", {}, "Run the phone's install line once more to add this part, then come back.")) : [el("p", {}, said), act(name, how)])))))),
+    hub.info.link?.restart && el("div", { class: "row" }, el("p", {}, "These changes start working after your home's server restarts. It takes a minute."), button("Restart now", () => run(() => hub.restartServer(), "Restarting"), { class: "go", "data-key": "restart" })),
     !hub.sample && button("Check again", () => run(() => hub.look(), "Checked"), { class: "quiet" }))];
 }

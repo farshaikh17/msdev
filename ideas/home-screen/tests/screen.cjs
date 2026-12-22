@@ -82,7 +82,14 @@ server.listen(0, async () => {
     await btn(p, "Coming home").click(); await fits(p, "Coming home"); await shot(p, "back"); await btn(p, "Good night").click(); await p.getByText("Next alarm").waitFor(); await fits(p, "Good night"); await shot(p, "night"); await btn(p, "Back").click();
     // the house, and what it's joined to
     await btn(p, "House").click(); await p.getByText("940 W").waitFor(); await fits(p, "House"); await shot(p, "house"); await btn(p, "Connections").click();
-    await p.locator('[data-key="open:AI helper"]').click(); await fits(p, "Connections"); await shot(p, "connect"); await btn(p, "Back").click();
+    await p.locator('[data-key="open:AI helper"]').click(); await fits(p, "Connections"); await shot(p, "connect");
+    for (const n of ["Google Home app", "Alexa app", "What both apps see", "Claude and other AI apps"]) { await p.locator(`[data-key="open:${n}"]`).click(); await fits(p, n); await p.locator(`[data-key="open:${n}"]`).scrollIntoViewIfNeeded(); }
+    assert.equal(await p.locator("[data-key='text:MCP address']").inputValue(), "https://home-door.example.workers.dev/api/mcp");
+    await p.locator('[data-key="open:Claude and other AI apps"]').evaluate((e) => e.scrollIntoView()); await shot(p, "ai");
+    await btn(p, "Stop letting AI apps in").click(); await btn(p, "Let AI apps in").click();
+    await p.locator('[data-key="open:Alexa app"]').click(); await p.getByRole("switch", { name: "Let the Alexa app in" }).click(); await p.locator("li.on", { hasText: "Alexa app" }).waitFor();
+    await p.locator('[data-key="open:Your door"]').click(); await btn(p, "Close the door").click(); await p.locator("#doorAt").fill("home-door.example.workers.dev"); await btn(p, "Connect").click(); await p.locator("li.on", { hasText: "Your door" }).waitFor();
+    await btn(p, "Back").click();
   },
   async "routines, setup and the PIN"() {
     const p = await open(915, 412);
@@ -109,7 +116,8 @@ server.listen(0, async () => {
     await p.locator("#roomName").waitFor(); assert.equal(await p.locator("dialog").count(), 0);
     // arranging by hand
     await btn(p, "Arrange rooms").click(); await fits(p, "Arrange"); await shot(p, "arrange");
-    const boxOf = (n) => p.locator(".room", { hasText: n }).boundingBox(), a = await boxOf("Kitchen"), b = await boxOf("Bathroom");
+    // Asked again when the page redraws the room in between, which leaves nothing to measure.
+    const boxOf = async (n) => (await p.locator(".room", { hasText: n }).boundingBox()) || boxOf(n), a = await boxOf("Kitchen"), b = await boxOf("Bathroom");
     await p.mouse.move(a.x + 40, a.y + 40); await p.mouse.down(); await p.mouse.move(b.x + 40, b.y + 40, { steps: 5 }); await p.mouse.up();
     await until(async () => Math.abs((await boxOf("Kitchen")).x - b.x) < 3, true, "dropping one room on another swaps them");
     await btn(p, "Back").click();

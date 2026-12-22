@@ -43,6 +43,22 @@ printf '%s\n' "$version" > "$to/version.txt.new" && mv "$to/version.txt.new" "$t
 # Keep the last version for screens still showing it, and remove older ones.
 for d in "$to"/v[0-9]*; do case "$(basename "$d")" in "$version"|"$old") ;; *) rm -rf "$d" ;; esac; done
 
+# The part that runs inside Home Assistant: the door for Alexa, Google and AI apps.
+mkdir -p "$config/custom_components"
+if ! diff -rq -x __pycache__ "$from/../server/home_screen" "$config/custom_components/home_screen" >/dev/null 2>&1; then
+  rm -rf "$config/custom_components/home_screen"
+  cp -r "$from/../server/home_screen" "$config/custom_components/home_screen"
+  restart=yes
+fi
+if [ -f "$config/configuration.yaml" ]; then
+  # On its own line at the end, so nothing you wrote changes.
+  grep -q '^home_screen:' "$config/configuration.yaml" || { printf '\nhome_screen:\n' >> "$config/configuration.yaml"; restart=yes; }
+elif [ "$docker" ]; then
+  printf 'default_config:\n\nautomation: !include automations.yaml\nscript: !include scripts.yaml\nscene: !include scenes.yaml\n\nhome_screen:\n' > "$config/configuration.yaml"
+  [ -f "$config/automations.yaml" ] || echo '[]' > "$config/automations.yaml"
+  touch "$config/scripts.yaml" "$config/scenes.yaml"
+fi
+
 if [ "$docker" ]; then
   mkdir -p "$config/../media/photos"
   if docker container inspect homeassistant >/dev/null 2>&1; then
@@ -55,7 +71,7 @@ if [ "$docker" ]; then
       -e TZ="${zone:-UTC}" -v "$config:/config" -v "$config/../media:/media" -v /run/dbus:/run/dbus:ro \
       ghcr.io/home-assistant/home-assistant:stable >/dev/null
   fi
-elif [ "$restart" ]; then say "Restart Home Assistant once, so it notices the new folder."
+elif [ "$restart" ]; then say "Restart Home Assistant once, so it notices the new parts."
 fi
 ip=$(hostname -I 2>/dev/null | cut -d' ' -f1 || true)
 say "Done. On each screen, open:"

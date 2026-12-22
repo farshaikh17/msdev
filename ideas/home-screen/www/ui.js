@@ -78,6 +78,10 @@ export const slider = (key, label, value, set, min = 0, max = 100) => {
 
 export const toggle = (key, label, on, act) => el("button", { class: "switch", role: "switch", type: "button", "aria-checked": String(!!on), "aria-label": label, "data-key": key, onclick: act }, el("i"));
 
+/** A line to copy into another app. */
+export const copyLine = (label, text) => el("div", { class: "copy" }, el("label", { class: "field" }, el("span", {}, label), el("input", { readonly: true, value: text, "data-key": `text:${label}`, onfocus: (ev) => ev.target.select() })),
+  button("Copy", async (ev) => { ev.target.parentNode.querySelector("input").select(); try { await navigator.clipboard.writeText(text); } catch { document.execCommand("copy"); } toast("Copied"); }, { "data-key": `copy:${label}`, "aria-label": `Copy the ${label.toLowerCase()}` }));
+
 export const page = (title, ...kids) => el("div", { class: "page" },
   el("header", {}, button("Back", () => S.go("plan"), { class: "back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && button("Talk", () => S.talk(), { class: "talk", "data-key": "go:talk" })), kids);
 

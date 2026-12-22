@@ -9,7 +9,7 @@ export class Hub {
   shared = { plan: null, buttons: [], timers: [], message: null, alarms: [], notes: [], prefs: {} };
   items = new Map(); // a list's id to its items
   /** What's connected, for the Connections page and for choosing who answers. */
-  info = { components: [], entries: [], agents: [], ears: null, mouth: null, cloud: null };
+  info = { components: [], entries: [], agents: [], ears: null, mouth: null, link: null };
   events = [];
   forecast = [];
   skew = 0; // how far this screen's clock is from Home Assistant's

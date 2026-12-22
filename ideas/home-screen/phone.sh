@@ -63,7 +63,7 @@ fi
 say "4 of 4. Making it start by itself"
 cat > "$PREFIX/bin/home" <<EOF2
 #!/data/data/com.termux/files/usr/bin/sh
-# Your home's server. Type: home start, home stop, home status, home log or home update
+# Your home's server. Type: home start, home stop, home restart, home status, home log or home update
 BASE="$base"; IMAGE="$IMAGE"; BRANCH="$BRANCH"
 EOF2
 cat >> "$PREFIX/bin/home" <<'EOF2'
@@ -93,10 +93,11 @@ case "${1:-status}" in
   status) if up; then echo "Running. On this phone: http://localhost:8123/local/home-screen/index.html"; echo "On other screens:       http://$(address):8123/local/home-screen/index.html"
     elif alive; then echo "Starting. If this lasts more than ten minutes, type: home log"; else echo "Not running. Type: home start"; fi ;;
   log) tail -n 40 "$BASE/last.log" ;;
+  restart) "$0" stop; sleep 5; "$0" start ;;
   update) "$0" stop
     proot-distro remove homeassistant && proot-distro clear-cache >/dev/null 2>&1
     curl -fsSL "https://raw.githubusercontent.com/farshaikh17/msdev/$BRANCH/ideas/home-screen/phone.sh" -o "$BASE/phone.sh" && exec sh "$BASE/phone.sh" ;;
-  *) echo "Type: home start, home stop, home status, home log or home update" ;;
+  *) echo "Type: home start, home stop, home restart, home status, home log or home update" ;;
 esac
 EOF2
 chmod +x "$PREFIX/bin/home"
@@ -105,7 +106,8 @@ mkdir -p "$HOME/.termux/boot"
 printf '#!/data/data/com.termux/files/usr/bin/sh\nhome start\n' > "$HOME/.termux/boot/home"; chmod +x "$HOME/.termux/boot/home"
 grep -qs '^home start' "$HOME/.bashrc" || echo 'home start; home status' >> "$HOME/.bashrc"
 
-home start
+# A second run brings new parts, which the server only picks up when it starts.
+if [ "$(home status | cut -c1-3)" = Not ]; then home start; else home restart; fi
 printf 'Waiting for it to answer'
 n=0; while ! curl -s -o /dev/null -m 5 http://127.0.0.1:8123/manifest.json; do
   n=$((n + 1)); [ $n -lt 180 ] || stop "It hasn't answered after 15 minutes. Type: home log"

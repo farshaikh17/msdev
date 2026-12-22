@@ -214,11 +214,15 @@ export class HomeAssistant extends Hub {
   /** What's connected. Anything this Home Assistant doesn't have simply stays empty. */
   async look() {
     const get = (msg) => this.#ask(msg).catch(() => null);
-    const [entries, agents, pipes, cloud] = await Promise.all([get({ type: "config_entries/get" }), get({ type: "conversation/agent/list" }), get({ type: "assist_pipeline/pipeline/list" }), get({ type: "cloud/status" })]);
+    const [entries, agents, pipes, link] = await Promise.all([get({ type: "config_entries/get" }), get({ type: "conversation/agent/list" }), get({ type: "assist_pipeline/pipeline/list" }), get({ type: "home_screen/status" })]);
     const pipe = (k) => { const l = pipes?.pipelines || [], best = l.find((p) => p.id === pipes.preferred_pipeline); return best?.[k] ? best.id : l.find((p) => p[k])?.id; };
-    Object.assign(this.info, { entries: (entries || []).map((e) => ({ domain: e.domain, state: e.state, title: e.title })), agents: (agents?.agents || []).filter((a) => !["conversation.home_assistant", "homeassistant"].includes(a.id)), ears: pipe("stt_engine"), mouth: pipe("tts_engine"), cloud });
+    Object.assign(this.info, { entries: (entries || []).map((e) => ({ domain: e.domain, state: e.state, title: e.title })), agents: (agents?.agents || []).filter((a) => !["conversation.home_assistant", "homeassistant"].includes(a.id)), ears: pipe("stt_engine"), mouth: pipe("tts_engine"), link });
     this.onChange();
   }
+
+  /** The door to the internet ("door"), the Alexa and Google Home apps ("apps") and AI apps ("ai"). */
+  async setLink(what, choices) { this.info.link = await this.#ask({ type: `home_screen/${what}`, ...choices }); this.onChange(); }
+  restartServer() { return this.call("homeassistant", "restart").catch((e) => { if (e.message !== "offline") throw e; }); }
 
   /** What happened in the last hours, newest first. */
   async activity(hours = 12) {
