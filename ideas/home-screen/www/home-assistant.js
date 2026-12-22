@@ -1,12 +1,12 @@
 // The live connection to Home Assistant: sign-in, a socket that stays open, and commands.
-import { applyStates, buildHome } from "./model.js";
+import { applyStates, buildHome, domain } from "./model.js";
+import { Hub } from "./hub.js";
 
 const KEY = "home-screen-login";
 const here = () => location.origin + location.pathname;
 const clientId = () => location.origin + "/";
 
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
-export const signOut = () => localStorage.removeItem(KEY);
 
 /** Is Home Assistant serving this page? */
 export async function isHomeAssistant() {
@@ -17,10 +17,17 @@ export function signIn() {
   location.href = `/auth/authorize?response_type=code&client_id=${encodeURIComponent(clientId())}&redirect_uri=${encodeURIComponent(here())}`;
 }
 
+/** Forget this screen's login, here and in Home Assistant. */
+export async function signOut() {
+  const refresh = read()?.refresh;
+  localStorage.removeItem(KEY);
+  if (refresh) await fetch("/auth/revoke", { method: "POST", body: new URLSearchParams({ token: refresh }) }).catch(() => {});
+}
+
 async function token(fields) {
   const r = await fetch("/auth/token", { method: "POST", body: new URLSearchParams({ ...fields, client_id: clientId() }) });
   if (!r.ok) throw Object.assign(new Error("sign-in refused"), { refused: r.status === 400 || r.status === 403 });
-  return r.json();
+  return { ...(await r.json()), date: Date.parse(r.headers.get("date")) };
 }
 
 /** Back from the sign-in page: swap the code in the address for a lasting login. True when signed in. */
@@ -34,27 +41,30 @@ export async function finishSignIn() {
   return !!read()?.refresh;
 }
 
-export class HomeAssistant {
-  states = new Map();
-  home = { rooms: [], speakers: [], scenes: [], weather: null };
-  online = false;
-  #id = 0; #waiting = new Map(); #lists = null; #ws = null; #wait = 1000;
+export class HomeAssistant extends Hub {
+  #id = 0; #waiting = new Map(); #listeners = new Map(); #lists = null; #ws = null; #wait = 1000; #access = null; #news;
 
-  constructor({ onChange, onSignedOut }) { this.onChange = onChange; this.onSignedOut = onSignedOut; }
+  async #token() {
+    if (this.#access && this.#access.until > Date.now() + 60000) return this.#access.token;
+    const t = await token({ grant_type: "refresh_token", refresh_token: read()?.refresh });
+    // The answer's date is only good to a second, so ignore small differences.
+    const skew = t.date - Date.now();
+    this.skew = Math.abs(skew) > 2000 ? skew : 0;
+    this.#access = { token: t.access_token, until: Date.now() + t.expires_in * 1000 };
+    return t.access_token;
+  }
 
   async start() {
-    try {
-      const t = await token({ grant_type: "refresh_token", refresh_token: read().refresh });
-      this.#open(t.access_token);
-    } catch (e) {
-      if (e.refused) { signOut(); this.onSignedOut(); } else this.#retry();
-    }
+    try { this.#open(await this.#token()); }
+    catch (e) { if (e.refused) { await signOut(); this.onSignedOut(); } else this.#retry(); }
   }
 
   #retry() {
     this.online = false;
     for (const w of this.#waiting.values()) w.no(new Error("offline"));
     this.#waiting.clear();
+    this.#listeners.clear();
+    clearInterval(this.#news);
     this.onChange();
     setTimeout(() => this.start(), this.#wait);
     this.#wait = Math.min(this.#wait * 2, 30000);
@@ -68,62 +78,144 @@ export class HomeAssistant {
     ws.onmessage = async ({ data }) => {
       const m = JSON.parse(data);
       if (m.type === "auth_required") ws.send(JSON.stringify({ type: "auth", access_token: access }));
+      else if (m.type === "auth_invalid") this.#access = null;
       else if (m.type === "auth_ok") {
         beat = setInterval(() => {
           const late = setTimeout(() => ws.close(), 10000);
           this.#ask({ type: "ping" }).then(() => clearTimeout(late), () => clearTimeout(late));
         }, 30000);
         try { await this.#load(); } catch (e) { console.error(e); ws.close(); }
-      } else if (m.type === "event") this.#event(m);
+      } else if (m.type === "event") this.#listeners.get(m.id)?.(m.event);
       else if (m.type === "result" || m.type === "pong") {
         const w = this.#waiting.get(m.id);
         this.#waiting.delete(m.id);
         if (m.type === "pong" || m.success) w?.ok(m.result);
-        else w?.no(new Error(m.error?.message || "refused"));
+        else w?.no(new Error(m.error?.code === "unauthorized" ? "this needs an administrator's sign-in" : m.error?.message || "refused"));
       }
     };
   }
 
-  #ask(msg) {
+  #ask(msg, listen) {
     const id = ++this.#id;
     return new Promise((ok, no) => {
       if (this.#ws?.readyState !== 1) return no(new Error("offline"));
       this.#waiting.set(id, { ok, no });
+      if (listen) this.#listeners.set(id, listen);
       this.#ws.send(JSON.stringify({ id, ...msg }));
     });
   }
 
   async #load() {
-    const [areas, devices, shown, services] = await Promise.all([
+    const [areas, devices, shown, config, services] = await Promise.all([
       this.#ask({ type: "config/area_registry/list" }),
       this.#ask({ type: "config/device_registry/list" }),
       this.#ask({ type: "config/entity_registry/list_for_display" }),
-      // Only needed to spot Google. One faulty add-on can make this fail, and the lights should still work.
-      this.#ask({ type: "get_services" }).catch(() => ({})),
+      this.#ask({ type: "get_config" }),
+      // One faulty add-on can make this fail, and everything else should still work.
+      this.#ask({ type: "get_services" }).catch(() => null),
     ]);
-    this.#lists = { areas, devices, entities: shown.entities, services };
+    this.#lists = { areas, devices, entities: shown.entities, google: config.components.includes("google_assistant_sdk") && { say: !services || !!services.notify?.google_assistant_sdk } };
     this.states.clear();
-    this.online = true;
-    this.#wait = 1000;
-    await this.#ask({ type: "subscribe_entities" });
+    await Promise.all(Object.keys(this.shared).map((k) => this.#ask({ type: "frontend/subscribe_user_data", key: `hs_${k}` }, ({ value }) => {
+      this.shared[k] = value ?? (["buttons", "timers"].includes(k) ? [] : null);
+      if (k === "buttons") this.#rebuild();
+      this.onChange();
+    })));
+    let first = true;
+    await this.#ask({ type: "subscribe_entities" }, (ev) => {
+      const changed = applyStates(this.states, ev);
+      if (ev.a || ev.r) this.#rebuild();
+      if (!first) for (const id of changed) if (domain(id) === "event" && this.states.get(id).attr.device_class === "doorbell") this.onDoorbell(id);
+      if (first) { first = false; this.online = true; this.#wait = 1000; this.#watchLists(); this.#fetchNews(); }
+      this.onChange();
+    });
     // Rooms renamed or devices added: read the lists again.
     for (const what of ["area_registry_updated", "entity_registry_updated", "device_registry_updated"])
-      this.#ask({ type: "subscribe_events", event_type: what }).catch(() => {});
+      this.#ask({ type: "subscribe_events", event_type: what }, () => { clearTimeout(this.#reload); this.#reload = setTimeout(() => this.#relist(), 500); }).catch(() => {});
+    this.#news = setInterval(() => this.#fetchNews(), 15 * 60000);
   }
 
   #reload;
-  #event(m) {
-    if (m.event.event_type) {
-      clearTimeout(this.#reload);
-      this.#reload = setTimeout(() => this.#ws.close(), 3000);
-      return;
+  async #relist() {
+    try {
+      const [areas, devices, shown] = await Promise.all([this.#ask({ type: "config/area_registry/list" }), this.#ask({ type: "config/device_registry/list" }), this.#ask({ type: "config/entity_registry/list_for_display" })]);
+      Object.assign(this.#lists, { areas, devices, entities: shown.entities });
+      this.#rebuild();
+      this.onChange();
+    } catch { /* offline: it will load afresh */ }
+  }
+
+  #rebuild() {
+    this.placeButtons();
+    this.home = buildHome({ ...this.#lists, states: this.states, buttons: this.shared.buttons });
+    if (this.online) this.#watchLists();
+  }
+
+  #watched = new Set();
+  #watchLists() {
+    if (this.#watched.ws !== this.#ws) { this.#watched = new Set(); this.#watched.ws = this.#ws; }
+    for (const id of this.home.lists) {
+      if (this.#watched.has(id)) continue;
+      this.#watched.add(id);
+      this.#ask({ type: "todo/item/subscribe", entity_id: id }, ({ items }) => { this.items.set(id, items || []); this.onChange(); }).catch(() => this.#watched.delete(id));
     }
-    applyStates(this.states, m.event);
-    if (m.event.a || m.event.r) this.home = buildHome({ ...this.#lists, states: this.states });
+  }
+
+  async #fetchNews() {
+    const from = new Date(); from.setHours(0, 0, 0, 0);
+    const to = new Date(+from + 7 * 864e5);
+    const span = `start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`;
+    const days = await Promise.all(this.home.calendars.map((id) => this.api("GET", `calendars/${id}?${span}`).catch(() => [])));
+    this.events = days.flat().map((e) => ({ name: e.summary, allDay: !e.start.dateTime, start: e.start.dateTime || `${e.start.date}T00:00`, end: e.end.dateTime || `${e.end.date}T00:00` }))
+      .filter((e) => new Date(e.end) > Date.now()).sort((a, b) => new Date(a.start) - new Date(b.start));
+    if (this.home.weather) {
+      const r = await this.call("weather", "get_forecasts", { type: "daily" }, this.home.weather, true).catch(() => null);
+      this.forecast = (r?.[this.home.weather]?.forecast || []).slice(0, 5).map((f) => ({ day: f.datetime, high: f.temperature, low: f.templow, sky: f.condition, rain: f.precipitation_probability }));
+    }
     this.onChange();
   }
 
-  call(domain, service, data = {}, target) {
-    return this.#ask({ type: "call_service", domain, service, service_data: data, ...(target ? { target: { entity_id: target } } : {}) });
+  async api(method, path, body) {
+    let r;
+    try { r = await fetch(`/api/${path}`, { method, headers: { authorization: `Bearer ${await this.#token()}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) }); }
+    catch { throw new Error("offline"); }
+    const said = await r.json().catch(() => ({}));
+    if (r.status === 401) throw new Error("this needs an administrator's sign-in");
+    if (!r.ok) throw new Error(said.message || `error ${r.status}`);
+    return said;
+  }
+
+  async call(dom, service, data = {}, target, reply) {
+    const r = await this.#ask({ type: "call_service", domain: dom, service, service_data: data, ...(target ? { target: { entity_id: target } } : {}), ...(reply ? { return_response: true } : {}) });
+    return reply ? r.response : r;
+  }
+
+  save(key, value) { return this.#ask({ type: "frontend/set_user_data", key: `hs_${key}`, value }); }
+
+  /** Ask Home Assistant itself, in plain words. Returns what it answers. */
+  async converse(text) {
+    const r = await this.#ask({ type: "conversation/process", text });
+    return r.response.speech?.plain?.speech || "Done";
+  }
+
+  saveRoutine(id, config) { return this.api("POST", `config/automation/config/${id}`, config); }
+  removeRoutine(id) { return this.api("DELETE", `config/automation/config/${id}`); }
+  saveScene(id, config) { return this.api("POST", `config/script/config/${id}`, config); }
+  removeScene(id) { return this.api("DELETE", `config/script/config/${id}`); }
+  addRoom(name) { return this.#ask({ type: "config/area_registry/create", name }); }
+  putInRoom(id, room) { return this.#ask({ type: "config/entity_registry/update", entity_id: id, area_id: room }); }
+  addItem(list, text) { return this.call("todo", "add_item", { item: text }, list); }
+  tickItem(list, item, done) { return this.call("todo", "update_item", { item: item.uid, status: done ? "completed" : "needs_action" }, list); }
+  clearDone(list) { return this.call("todo", "remove_completed_items", {}, list); }
+  async startList(name) {
+    const f = await this.api("POST", "config/config_entries/flow", { handler: "local_todo" });
+    return this.api("POST", `config/config_entries/flow/${f.flow_id}`, { todo_list_name: name });
+  }
+
+  /** Pictures from the "photos" folder in Home Assistant's media. */
+  async photos() {
+    const r = await this.#ask({ type: "media_source/browse_media", media_content_id: "media-source://media_source/local/photos" }).catch(() => null);
+    return (r?.children || []).filter((c) => c.media_content_type?.startsWith("image/"))
+      .map((c) => async () => (await this.#ask({ type: "media_source/resolve_media", media_content_id: c.media_content_id })).url);
   }
 }

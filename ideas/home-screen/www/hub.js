@@ -1,0 +1,42 @@
+// What a real home and the sample home have in common: things shared by every screen, and speakers.
+import { domain, turnSteps } from "./model.js";
+
+export class Hub {
+  states = new Map();
+  home = { rooms: [], allRooms: [], speakers: [], scenes: [], routines: [], lists: [], calendars: [], weather: null, cameraOf: () => undefined };
+  online = false;
+  /** Shared by all screens: the floor plan, speaker-only devices, timers and the last message. */
+  shared = { plan: null, buttons: [], timers: [], message: null };
+  items = new Map(); // a list's id to its items
+  events = [];
+  forecast = [];
+  skew = 0; // how far this screen's clock is from Home Assistant's
+
+  constructor({ onChange, onSignedOut, onDoorbell }) { Object.assign(this, { onChange, onSignedOut, onDoorbell }); }
+  now() { return Date.now() + this.skew; }
+
+  /** Devices only a speaker can control live among the others. Their state is what we last asked for. */
+  placeButtons() {
+    const mine = new Set(this.shared.buttons.map((b) => b.id));
+    for (const [id, e] of this.states) if (e.attr.spoken && !mine.has(id)) this.states.delete(id);
+    for (const b of this.shared.buttons)
+      this.states.set(b.id, { id: b.id, state: domain(b.id) === "climate" && b.is ? "cool" : b.is ? "on" : "off", attr: { friendly_name: b.name, spoken: true } });
+  }
+
+  speaker(device) { return this.home.speakers.find((s) => s.device === device); }
+
+  async step({ action, data, target }, reply) {
+    const [dom, service] = action.split(".");
+    return this.call(dom, service, data, target?.entity_id, reply);
+  }
+
+  async turn(on, ids) {
+    const buttons = this.shared.buttons;
+    const mine = buttons.filter((b) => ids.includes(b.id));
+    const lost = mine.find((b) => !this.speaker(b.speaker));
+    if (lost) throw new Error(`the speaker that controls ${lost.name} isn't connected`);
+    // One at a time: a speaker drops commands that arrive together.
+    for (const s of turnSteps(on, ids, buttons, this.home.speakers)) await this.step(s);
+    if (mine.length) await this.save("buttons", this.shared.buttons.map((b) => (ids.includes(b.id) ? { ...b, is: on } : b)));
+  }
+}

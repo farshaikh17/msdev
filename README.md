@@ -13,7 +13,7 @@ A space for trying out product ideas with Claude Code.
 
 | Idea | Status |
 |---|---|
-| [Home screen](ideas/home-screen/): one screen for the whole home, on a wall phone and a projector | Version 1 built; waiting for a Home Assistant computer at home |
+| [Home screen](ideas/home-screen/): one screen for the whole home, on a wall phone and a projector | Version 2 built; waiting for a Home Assistant computer at home |
 
 ## Moved out
 

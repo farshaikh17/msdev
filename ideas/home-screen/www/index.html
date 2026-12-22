@@ -3,14 +3,27 @@
 <head>
 <meta charset="utf-8">
 <title>Home screen</title>
-<meta name="claude:search" content="A smart home wall screen drawn as a blueprint floor plan. Rooms fill with lamplight when their lights are on; tap a room to control lights, fans, AC, curtains and music. It also sends commands to Alexa and Google speakers, and rests as a dim clock. Similar to Apple Home or an Echo Show home screen.">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
-<link rel="stylesheet" href="style.css">
+<meta name="claude:search" content="A smart home system for a wall phone and a projector, drawn as a blueprint floor plan. Rooms fill with lamplight when their lights are on. It controls lights, fans, AC, music and cameras, sends commands to Alexa and Google, and keeps timers, a shopping list, a calendar and routines. Similar to Apple Home or an Echo Show.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#1d3c96">
+<style>html, body { background: #1d3c96; margin: 0; }</style>
 </head>
 <body>
 <main id="app"></main>
+<div id="over" role="alertdialog" aria-live="assertive" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js"></script>
+<script type="module">
+// Browsers may keep these files for a month. The installer puts each version in its own folder
+// and names it in version.txt, so every screen picks up a new version by itself.
+let v = "";
+try { const r = await fetch("version.txt", { cache: "no-store" }); if (r.ok) v = (await r.text()).trim(); } catch {}
+if (!/^v[\w-]+$/.test(v)) v = "";
+window.homeVersion = v;
+const from = new URL(v ? `${v}/` : "./", location.href.split(/[?#]/)[0]);
+const css = document.createElement("link");
+css.rel = "stylesheet"; css.href = new URL("style.css", from);
+await new Promise((ok) => { css.onload = css.onerror = ok; document.head.append(css); });
+await import(new URL("app.js", from));
+</script>
 </body>
 </html>

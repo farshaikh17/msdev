@@ -1,18 +1,27 @@
 // What the screen knows about the home, worked out from Home Assistant's lists. No drawing, no network.
 
-export const KINDS = ["light", "switch", "fan", "climate", "cover", "media_player"];
+export const KINDS = ["light", "switch", "fan", "climate", "cover", "media_player", "lock", "vacuum", "camera"];
+const SENSES = ["temperature", "humidity"];
+const OPENINGS = ["door", "window", "garage_door", "opening"];
+const DANGERS = { smoke: "Smoke", gas: "Gas", carbon_monoxide: "Carbon monoxide", moisture: "Water leak" };
 const LAMP = [255, 217, 138];
 
 export const domain = (id) => id.split(".")[0];
+export const nameOf = (e) => e.attr.friendly_name || e.id;
 
 export function isOn(e) {
   if (!e) return false;
   const s = e.state;
-  if (["unavailable", "unknown", "off", "closed", "idle", "standby", "paused"].includes(s)) return false;
-  return domain(e.id) === "cover" ? s === "open" || s === "opening" : true;
+  if (["unavailable", "unknown", "off", "closed", "idle", "standby", "paused", "docked", "locked"].includes(s)) return false;
+  const d = domain(e.id);
+  if (d === "camera") return false;
+  return d === "cover" ? s === "open" || s === "opening" : true;
 }
 
-export const canDim = (e) => domain(e.id) === "light" && (e.attr.supported_color_modes || []).some((m) => m !== "onoff");
+const modes = (e) => e.attr.supported_color_modes || [];
+export const canDim = (e) => domain(e.id) === "light" && modes(e).some((m) => m !== "onoff");
+export const canWarm = (e) => modes(e).includes("color_temp");
+export const canColour = (e) => modes(e).some((m) => ["hs", "rgb", "xy", "rgbw", "rgbww"].includes(m));
 
 /** Brightness 0 to 1 of a light that is on. */
 export const level = (e) => (isOn(e) ? (e.attr.brightness == null ? 1 : e.attr.brightness / 255) : 0);
@@ -28,7 +37,7 @@ export function glow(devices) {
   return { strength, rgb: rgb.map((c, i) => Math.round(c * 0.55 + [255, 236, 196][i] * 0.45)) };
 }
 
-const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** One short line about a room: "2 lights, fan, AC 24°". */
 export function summary(devices) {
@@ -36,33 +45,39 @@ export function summary(devices) {
   const of = (d) => on.filter((e) => domain(e.id) === d);
   const parts = [];
   if (of("light").length) parts.push(count(of("light").length, "light"));
-  if (of("fan").length) parts.push(of("fan").length === 1 ? "fan" : `${of("fan").length} fans`);
+  if (of("fan").length) parts.push(of("fan").length === 1 ? "fan" : count(of("fan").length, "fan"));
   for (const e of of("climate")) parts.push(e.attr.temperature == null ? "AC" : `AC ${Math.round(e.attr.temperature)}°`);
   if (of("media_player").some((e) => e.state === "playing")) parts.push("music");
   if (of("cover").length) parts.push("curtains open");
-  if (of("switch").length) parts.push(count(of("switch").length, "switch").replace("switchs", "switches"));
+  if (of("lock").length) parts.push("unlocked");
+  if (of("vacuum").length) parts.push("vacuum running");
+  if (of("switch").length) parts.push(count(of("switch").length, "switch", "switches"));
   const text = parts.join(", ");
   return text ? text[0].toUpperCase() + text.slice(1) : "All off";
 }
 
 /**
- * Rooms, speakers and scenes from Home Assistant's areas, devices and entities.
- * Things marked hidden, or that are a device's own settings, are left out.
+ * Rooms, speakers and scenes from Home Assistant's areas, devices and entities, plus the devices
+ * that only a speaker controls (`buttons`). Things marked hidden, or that are a device's own
+ * settings, are left out.
  */
-export function buildHome({ areas, devices, entities, states, services }) {
+export function buildHome({ areas, devices, entities, states, google, buttons = [] }) {
   const deviceById = new Map(devices.map((d) => [d.id, d]));
   const listed = new Map(entities.map((e) => [e.ei, e]));
-  const rooms = new Map(areas.map((a) => [a.area_id, { id: a.area_id, name: a.name, devices: [] }]));
-  const loose = { id: "_none", name: "Not in a room", devices: [] };
-  for (const id of states.keys()) {
-    if (!KINDS.includes(domain(id))) continue;
-    const e = listed.get(id);
-    if (e && (e.hb || e.ec != null)) continue;
-    const area = e && (e.ai || deviceById.get(e.di)?.area_id);
-    (rooms.get(area) || loose).devices.push(id);
+  const spoken = new Map(buttons.map((b) => [b.id, b]));
+  const make = (id, name) => ({ id, name, devices: [], senses: [] });
+  const rooms = new Map(areas.map((a) => [a.area_id, make(a.area_id, a.name)]));
+  const loose = make("_none", "Not in a room");
+  const shown = (id) => { const e = listed.get(id); return !(e && (e.hb || e.ec != null)); };
+  const areaOf = (id) => { const e = listed.get(id); return spoken.get(id)?.room || (e && (e.ai || deviceById.get(e.di)?.area_id)); };
+  for (const [id, e] of states) {
+    if (!shown(id)) continue;
+    const d = domain(id), kind = e.attr?.device_class;
+    if (KINDS.includes(d)) (rooms.get(areaOf(id)) || loose).devices.push(id);
+    else if ((d === "sensor" && SENSES.includes(kind)) || (d === "binary_sensor" && ["motion", "occupancy", ...OPENINGS].includes(kind))) rooms.get(areaOf(id))?.senses.push(id);
   }
   const order = (a, b) => KINDS.indexOf(domain(a)) - KINDS.indexOf(domain(b)) || a.localeCompare(b);
-  const all = [...rooms.values(), loose].filter((r) => r.devices.length);
+  const all = [...rooms.values(), loose];
   for (const r of all) r.devices.sort(order);
 
   // An Echo is an Alexa device that can speak (a plug sold by Amazon is also an "Alexa device", but can't).
@@ -74,28 +89,188 @@ export function buildHome({ areas, devices, entities, states, services }) {
     if (!s) speakers.push((s = { kind: "alexa", device: e.di, name: d?.name_by_user || d?.name || "Echo", say: null }));
     if (!s.say || e.ei.endsWith("_announce")) s.say = e.ei;
   }
-  if (services.google_assistant_sdk?.send_text_command)
-    speakers.push({ kind: "google", name: "Google", say: services.notify?.google_assistant_sdk ? "google" : null });
+  if (google) speakers.push({ kind: "google", device: "google", name: "Google", say: google.say ? "google" : null });
 
+  const ids = [...states.keys()];
   return {
-    rooms: all,
+    rooms: all.filter((r) => r.devices.length || r.senses.length),
+    allRooms: areas.map((a) => ({ id: a.area_id, name: a.name })),
     speakers,
-    scenes: [...states.keys()].filter((id) => domain(id) === "scene" && !listed.get(id)?.hb),
-    weather: [...states.keys()].find((id) => domain(id) === "weather") || null,
+    scenes: ids.filter((id) => (domain(id) === "scene" && shown(id)) || id.startsWith("script.hs_")),
+    routines: ids.filter((id) => domain(id) === "automation" && String(states.get(id).attr.id).startsWith("hs_")),
+    lists: ids.filter((id) => domain(id) === "todo" && shown(id)),
+    calendars: ids.filter((id) => domain(id) === "calendar" && shown(id)),
+    weather: ids.find((id) => domain(id) === "weather") || null,
+    cameraOf: (id) => { const di = listed.get(id)?.di; return di ? entities.find((e) => e.di === di && domain(e.ei) === "camera")?.ei : undefined; },
   };
 }
 
-/** Apply one of Home Assistant's compact state updates. */
+/** How a room feels: "26°, 48% humidity, movement". */
+export function senses(list) {
+  const pick = (k) => list.filter((e) => e.attr.device_class === k && !["unavailable", "unknown"].includes(e.state));
+  const mean = (l) => l.reduce((n, e) => n + Number(e.state), 0) / l.length;
+  const parts = [];
+  if (pick("temperature").length) parts.push(`${Math.round(mean(pick("temperature")))}°`);
+  if (pick("humidity").length) parts.push(`${Math.round(mean(pick("humidity")))}% humidity`);
+  for (const e of list) if (OPENINGS.includes(e.attr.device_class) && e.state === "on") parts.push(`${nameOf(e)} open`);
+  if ([...pick("motion"), ...pick("occupancy")].some((e) => e.state === "on")) parts.push("someone's there");
+  return parts.join(", ");
+}
+
+/** What needs attention, most serious first. */
+export function alerts(states) {
+  const urgent = [], notes = [];
+  for (const e of states.values()) {
+    const d = domain(e.id), kind = e.attr.device_class;
+    if (d === "binary_sensor" && e.state === "on") {
+      if (DANGERS[kind]) urgent.push({ urgent: true, text: `${DANGERS[kind]}: ${nameOf(e)}` });
+      else if (OPENINGS.includes(kind)) notes.push({ text: `${nameOf(e)} is open` });
+    } else if (d === "lock" && ["unlocked", "open", "jammed"].includes(e.state)) notes.push({ text: `${nameOf(e)} is ${e.state === "jammed" ? "jammed" : "unlocked"}` });
+    else if (d === "sensor" && kind === "battery" && e.state !== "" && Number(e.state) < 15) notes.push({ text: `${nameOf(e)}: ${Math.round(e.state)}%` });
+  }
+  return [...urgent, ...notes];
+}
+
+/** Apply one of Home Assistant's compact state updates. Returns the ids of things that changed after we first saw them. */
 export function applyStates(states, ev) {
   for (const [id, v] of Object.entries(ev.a || {})) states.set(id, { id, state: v.s, attr: v.a || {} });
+  const changed = [];
   for (const [id, diff] of Object.entries(ev.c || {})) {
     const e = states.get(id);
     if (!e) continue;
     const attr = { ...e.attr, ...(diff["+"]?.a || {}) };
     for (const k of diff["-"]?.a || []) delete attr[k];
-    states.set(id, { id, state: diff["+"]?.s ?? e.state, attr });
+    const state = diff["+"]?.s ?? e.state;
+    if (state !== e.state) changed.push(id);
+    states.set(id, { id, state, attr });
   }
   for (const id of ev.r || []) states.delete(id);
+  return changed;
+}
+
+// ---------- the floor plan ----------
+
+export const COLS = 12;
+const ROWS = 8;
+export const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** Where each room sits on a 12-wide grid: as arranged by hand, or neatly packed if it never was. */
+export function layout(rooms, saved) {
+  const out = {};
+  let rows = ROWS;
+  if (!saved || !Object.keys(saved).length) {
+    const lines = [];
+    let line = null;
+    for (const r of rooms) {
+      const w = r.devices.length > 3 ? 2 : 1;
+      if (!line || line.n + w > 4) lines.push((line = { n: 0, rooms: [] }));
+      line.rooms.push([r.id, w]);
+      line.n += w;
+    }
+    // A last row with one small room looks lost: give it a neighbour from the row above.
+    const [a, b] = lines.slice(-2);
+    if (b && b.n === 1 && a.rooms.length > 1) { const m = a.rooms.pop(); a.n -= m[1]; b.rooms.unshift(m); b.n += m[1]; }
+    const h = Math.max(2, Math.floor(ROWS / (lines.length || 1)));
+    lines.forEach((l, y) => {
+      let x = 0, seen = 0;
+      for (const [id, w] of l.rooms) { seen += w; const end = Math.round((seen / l.n) * COLS); out[id] = { x, y: y * h, w: end - x, h }; x = end; }
+    });
+    rows = Math.max(1, lines.length) * h;
+  } else {
+    for (const r of rooms) if (saved[r.id]) out[r.id] = { ...saved[r.id] };
+    // A room added after arranging goes in the first free spot.
+    for (const r of rooms) {
+      for (let y = 0; !out[r.id]; y++) for (let x = 0; x <= COLS - 3 && !out[r.id]; x++) {
+        const c = { x, y, w: 3, h: 2 };
+        if (!Object.values(out).some((o) => overlaps(o, c))) out[r.id] = c;
+      }
+    }
+    rows = Math.max(ROWS, ...Object.values(out).map((c) => c.y + c.h));
+  }
+  return { cells: out, rows };
+}
+
+/** Move or resize one room. Landing squarely on another room swaps the two; anything else that overlaps is refused. */
+export function moveRoom(cells, id, to) {
+  const c = { w: cells[id].w, h: cells[id].h, ...to };
+  if (c.x < 0 || c.y < 0 || c.x + c.w > COLS || c.w < 2 || c.h < 2 || c.y + c.h > 24) return cells;
+  const hit = Object.keys(cells).filter((k) => k !== id && overlaps(cells[k], c));
+  if (!hit.length) return { ...cells, [id]: c };
+  const o = cells[hit[0]], resized = c.w !== cells[id].w || c.h !== cells[id].h;
+  const inside = c.x + c.w / 2 > o.x && c.x + c.w / 2 < o.x + o.w && c.y + c.h / 2 > o.y && c.y + c.h / 2 < o.y + o.h;
+  return hit.length === 1 && !resized && inside ? { ...cells, [id]: o, [hit[0]]: cells[id] } : cells;
+}
+
+// ---------- routines and scenes ----------
+
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+export const DAY_NAMES = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+export function daysText(days) {
+  if (days.length === 7) return "Every day";
+  const is = (l) => l.length === days.length && l.every((d) => days.includes(d));
+  if (is(DAYS.slice(0, 5))) return "Weekdays";
+  if (is(DAYS.slice(5))) return "Weekends";
+  return DAYS.filter((d) => days.includes(d)).map((d) => DAY_NAMES[d]).join(", ");
+}
+
+/** The Home Assistant automation for "on these days, at this time, do this". */
+export function routine({ when, time, days, what, actions }) {
+  const at = when === "time" ? `at ${time}` : `at ${when}`;
+  return {
+    alias: `${daysText(days)} ${at}: ${what}`,
+    description: "Made on the home screen",
+    triggers: [when === "time" ? { trigger: "time", at: `${time}:00` } : { trigger: "sun", event: when }],
+    conditions: days.length === 7 ? [] : [{ condition: "time", weekday: DAYS.filter((d) => days.includes(d)) }],
+    actions,
+    mode: "single",
+  };
+}
+
+/** Home Assistant steps that make a speaker do or say something. */
+export const commandStep = (s, text) => s.kind === "alexa"
+  ? { action: "alexa_devices.send_text_command", data: { device_id: s.device, text_command: text } }
+  : { action: "google_assistant_sdk.send_text_command", data: { command: text } };
+export const sayStep = (s, text) => s.say === "google"
+  ? { action: "notify.google_assistant_sdk", data: { message: text } }
+  : { action: "notify.send_message", target: { entity_id: s.say }, data: { message: text } };
+
+/** Steps that switch things on or off, whether Home Assistant or a speaker controls them. */
+export function turnSteps(on, ids, buttons, speakers) {
+  const spoken = new Map(buttons.map((b) => [b.id, b]));
+  const own = ids.filter((id) => !spoken.has(id));
+  const steps = own.length ? [{ action: `homeassistant.turn_${on ? "on" : "off"}`, target: { entity_id: own } }] : [];
+  for (const id of ids) {
+    const b = spoken.get(id), s = b && speakers.find((x) => x.device === b.speaker);
+    if (s) steps.push(commandStep(s, on ? b.on : b.off));
+  }
+  return steps;
+}
+
+/** Steps that put lights, fans, AC and curtains back to how they are right now. Plugs are left out on purpose. */
+export function snapshot(list, buttons, speakers) {
+  const keep = { light: ["brightness"], fan: ["percentage"], climate: ["temperature"], cover: ["current_position"] };
+  const spoken = new Set(buttons.map((b) => b.id));
+  const entities = {}, on = [], off = [];
+  for (const e of list) {
+    const d = domain(e.id);
+    if (!keep[d] || ["unavailable", "unknown"].includes(e.state)) continue;
+    if (spoken.has(e.id)) { (isOn(e) ? on : off).push(e.id); continue; }
+    const v = { state: e.state };
+    if (isOn(e)) {
+      for (const k of keep[d]) if (e.attr[k] != null) v[k] = e.attr[k];
+      if (d === "light" && e.attr.color_mode === "color_temp" && e.attr.color_temp_kelvin) v.color_temp_kelvin = e.attr.color_temp_kelvin;
+      else if (d === "light" && e.attr.color_mode !== "brightness" && e.attr.rgb_color) v.rgb_color = e.attr.rgb_color;
+    }
+    entities[e.id] = v;
+  }
+  return [...(Object.keys(entities).length ? [{ action: "scene.apply", data: { entities } }] : []), ...turnSteps(true, on, buttons, speakers), ...turnSteps(false, off, buttons, speakers)];
+}
+
+/** "9:05" or "1:02:09" left on a timer. */
+export function left(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000)), p = (n) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`;
 }
 
 /** Which way to move when someone presses an arrow on a remote: the nearest thing in that direction. */
