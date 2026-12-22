@@ -1,15 +1,14 @@
 node_modules/
 .next/
-out/
+.open-next/
+.wrangler/
+dist/
 data/
-*.db
-*.db-journal
-*.db-wal
-*.db-shm
-*.tsbuildinfo
-next-env.d.ts
+*.log
 .env*
 !.env.example
-# Source workbooks may contain personal data — keep them out of git.
+.dev.vars
+.DS_Store
+# Databases and spreadsheets may hold personal data
+*.db*
 *.xlsx
-!tests/fixtures/*.xlsx
