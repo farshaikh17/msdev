@@ -21,7 +21,7 @@ server.listen(0, async () => {
     await p.waitForSelector(".room");
     return p;
   };
-  const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
+  const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png`, style: "#toast { display: none; }" });
   const btn = (p, name) => p.getByRole("button", { name, exact: true });
   const typing = async (p) => { const b = btn(p, "Type instead"); if (await b.count()) await b.click({ timeout: 800 }).catch(() => {}); await p.locator("#words").waitFor(); };
   const say = async (p, text, want) => { await p.locator("#words").fill(text); await p.locator("[data-key=send]").click(); await until(() => p.locator(".talked li").first().innerText(), want, text); };
