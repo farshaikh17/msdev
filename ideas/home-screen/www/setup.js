@@ -9,11 +9,11 @@ const flip = (key, label, note) => setting(label, note, toggle(`me:${key}`, labe
 
 /** One command that puts the small window on a laptop's desktop, where the microphone and staying on top also work. */
 function laptop() {
-  const at = `${location.origin}/local/home-screen/index.html?small`, name = "Home screen", here = navigator.userAgent;
+  const at = `${location.origin}/local/home-screen/index.html#small`, name = "Home screen", here = navigator.userAgent;
   if (/Android|iPhone|iPad/.test(here)) return el("p", { class: "note" }, "On your laptop, open this screen's address and look here for the desktop version.");
   const flags = (dir) => `--app=${at} --window-size=420,760 --user-data-dir=${dir} --unsafely-treat-insecure-origin-as-secure=${location.origin}`;
   const command = /Windows/.test(here)
-    ? `$e=@("$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe","\${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe","$env:ProgramFiles\\Microsoft\\Edge\\Application\\msedge.exe") | ? {Test-Path $_} | select -First 1; foreach($f in 'Desktop','Startup'){$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath($f)+'\\${name}.lnk'); $s.TargetPath=$e; $s.Arguments='${flags('"%LOCALAPPDATA%\HomeScreen"')}'; $s.Save()}; ii ([Environment]::GetFolderPath('Desktop')+'\\${name}.lnk')`
+    ? `$e=@("$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe","\${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe","$env:ProgramFiles\\Microsoft\\Edge\\Application\\msedge.exe") | ? {Test-Path $_} | select -First 1; foreach($f in 'Desktop','Startup'){$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath($f)+'\\${name}.lnk'); $s.TargetPath=$e; $s.Arguments='${flags(`"'+$env:LOCALAPPDATA+'\\HomeScreen"`)}'; $s.Save()}; ii ([Environment]::GetFolderPath('Desktop')+'\\${name}.lnk')`
     : /Mac/.test(here)
       ? `mkdir -p ~/Applications && osacompile -o ~/Applications/"${name}.app" -e 'do shell script "open -na \\"Google Chrome\\" --args ${flags("$HOME/.home-screen")}"' && open ~/Applications/"${name}.app"`
       : `mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\\nType=Application\\nName=${name}\\nExec=sh -c "exec $(command -v google-chrome || command -v chromium) ${flags("$HOME/.home-screen")}"\\n' > ~/.local/share/applications/home-screen.desktop && (setsid $(command -v google-chrome || command -v chromium) ${flags("$HOME/.home-screen")} >/dev/null 2>&1 &)`;

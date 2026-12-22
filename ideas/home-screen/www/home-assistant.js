@@ -224,7 +224,7 @@ export class HomeAssistant extends Hub {
   async activity(hours = 12) {
     const r = await this.#ask({ type: "logbook/get_events", start_time: new Date(Date.now() - hours * 36e5).toISOString() });
     return r.filter((e) => e.entity_id ? ["light", "switch", "fan", "climate", "cover", "lock", "person", "binary_sensor", "automation", "script", "scene", "vacuum", "event"].includes(domain(e.entity_id)) : e.message)
-      .map((e) => ({ at: new Date(e.when * 1000), id: e.entity_id, name: e.name || e.entity_id, what: e.message || e.state })).filter((e) => e.what && !["unavailable", "unknown"].includes(e.what)).reverse().slice(0, 40);
+      .map((e) => ({ at: new Date(e.when * 1000), id: e.entity_id, name: this.states.get(e.entity_id)?.attr.friendly_name || e.name || e.entity_id, what: e.message || e.state })).filter((e) => e.what && !["unavailable", "unknown"].includes(e.what)).reverse().slice(0, 40);
   }
 
   /** Hear one sentence with Home Assistant's own speech recognition, for apps and browsers without any. */
@@ -276,7 +276,15 @@ export class HomeAssistant extends Hub {
   saveScene(id, config) { return this.api("POST", `config/script/config/${id}`, config); }
   removeScene(id) { return this.api("DELETE", `config/script/config/${id}`); }
   addRoom(name) { return this.#ask({ type: "config/area_registry/create", name }); }
-  putInRoom(id, room) { return this.#ask({ type: "config/entity_registry/update", entity_id: id, area_id: room }); }
+  /** Newer versions of Home Assistant put the whole device in the room, not one part of it. */
+  async putInRoom(id, room) {
+    try { return await this.#ask({ type: "config/entity_registry/update", entity_id: id, area_id: room }); }
+    catch (e) {
+      const device = this.#lists.entities.find((x) => x.ei === id)?.di;
+      if (!device) throw e;
+      return this.#ask({ type: "config/device_registry/update", device_id: device, area_id: room });
+    }
+  }
   addItem(list, text) { return this.call("todo", "add_item", { item: text }, list); }
   tickItem(list, item, done) { return this.call("todo", "update_item", { item: item.uid, status: done ? "completed" : "needs_action" }, list); }
   clearDone(list) { return this.call("todo", "remove_completed_items", {}, list); }

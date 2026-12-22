@@ -103,7 +103,7 @@ test("questions this screen can answer", () => {
   const said = (t, re, o) => { const r = one(t, o); assert.equal(r.do, "say", `${t}: ${JSON.stringify(r)}`); assert.match(r.text, re); };
   said("What time is it?", /7:12 pm/); said("what's the weather", /^23° and partly cloudy\. Today: partly cloudy, up to 27°/); said("will it rain tomorrow?", /isn't likely tomorrow/);
   said("What's on the shopping list?", /Milk, Coriander and Bulbs/); said("Is the front door locked?", /lock is locked/); said("are the doors closed", /closed|locked/);
-  said("did I leave anything on?", /Living room Ceiling light/); said("is the bedroom fan on?", /^Yes, Fan is on/); said("what's the temperature in the bedroom?", /Bedroom: 26°/); said("who's home?", /Asha/);
+  said("did I leave anything on?", /Living room Ceiling light/); said("is the bedroom fan on?", /^Yes, Fan is on/); said("what's the temperature in the bedroom?", /Bedroom: 26°/); said("who's home?", /Asha/); said("when is my alarm?", /6:30 am tomorrow/);
 });
 
 test("what matters before going out", () => {

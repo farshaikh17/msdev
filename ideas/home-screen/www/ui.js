@@ -14,7 +14,7 @@ export function remember(change) {
 export const S = { hub: null, view: "plan", resting: false, draft: {}, draw() {}, soon() {}, go() {}, talk() {}, guard: async () => true };
 
 /** A small window, on a laptop: everything the phone has, in a narrow column. Remembered through signing in. */
-const asked = new URLSearchParams(location.search).has("small");
+const asked = new URLSearchParams(location.search).has("small") || location.hash === "#small";
 try { if (asked) sessionStorage.setItem("home-screen-small", "1"); } catch { /* no storage */ }
 export const small = asked || (() => { try { return sessionStorage.getItem("home-screen-small") === "1"; } catch { return false; } })();
 

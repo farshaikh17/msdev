@@ -49,7 +49,7 @@ export function connectView() {
     return el("a", { class: "button", href, target: window.kioskSatellite || window.fully ? null : "_blank", rel: "noopener", "data-key": `add:${name}` }, how.startsWith("page:") ? "Open" : "Connect");
   };
   return [page("Connections",
-    el("p", { class: "intro" }, "Sign-ins happen on Home Assistant's own pages. This screen never sees your passwords."),
+    el("p", { class: "intro" }, "Sign-ins happen on Home Assistant's own pages. This screen never sees your passwords. The first time, it asks you to sign in there too."),
     list().map(([title, rows]) => el("section", { class: "joins" }, el("h2", {}, title), el("ul", {}, rows.map(([name, gives, state, steps, how]) => el("li", { class: state },
       el("button", { type: "button", "aria-expanded": String(open === name), "data-key": `open:${name}`, onclick: () => { open = open === name ? null : name; S.draw(); } }, el("i"), el("span", { class: "what" }, el("b", {}, name), gives && el("span", {}, gives)), el("em", {}, WORD[state])),
       open === name && el("div", { class: "how" }, el("p", {}, steps), act(name, how))))))),

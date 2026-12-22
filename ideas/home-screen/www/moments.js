@@ -1,7 +1,7 @@
 // The three moments at the front door: going out, coming home and going to bed.
 import { domain, nameOf, nextAlarm } from "./model.js";
 import { button, choose, el, field, page, run, S } from "./ui.js";
-import { brief, clockText, leaving } from "./words.js";
+import { brief, clockText, leaving, placed } from "./words.js";
 import { saveAlarm } from "./today.js";
 
 const NAMES = { leave: "Leaving", back: "Coming home", night: "Good night" };
@@ -10,7 +10,6 @@ export const openMoment = (w) => { which = w; S.go("moment"); };
 
 const chosen = (w) => { const id = S.hub.shared.prefs.moments?.[w]; return id && S.hub.states.has(id) ? id : null; };
 const runChosen = (id) => id && S.hub.call(domain(id), "turn_on", {}, id);
-const roomOf = (id) => S.hub.home.rooms.find((r) => r.devices.includes(id));
 
 /** What a moment does when asked for by voice. Returns what to say. */
 export async function startMoment(w, scene) {
@@ -44,7 +43,7 @@ async function sleep(scene) {
 
 export function momentView() {
   const { hub } = S, now = new Date(hub.now()), l = leaving(hub, now), scenes = hub.home.scenes;
-  const thing = (e) => el("li", {}, el("span", {}, `${roomOf(e.id)?.name || ""} ${nameOf(e)}`.trim()), button("Turn off", () => run(() => hub.turn(false, [e.id])), { "data-key": `off:${e.id}`, "aria-label": `Turn off ${nameOf(e)}` }));
+  const thing = (e) => el("li", {}, el("span", {}, placed(hub, e)), button("Turn off", () => run(() => hub.turn(false, [e.id])), { "data-key": `off:${e.id}`, "aria-label": `Turn off ${nameOf(e)}` }));
   const notes = hub.shared.notes.slice(0, 3), next = nextAlarm(hub.shared.alarms, now);
   const heads = [...l.open.map((t) => el("p", { class: "warn" }, t)), l.rain && which === "leave" && el("p", { class: "warn" }, `${l.rain}. Take an umbrella.`), l.next && which === "leave" && el("p", {}, `${clockText(new Date(l.next.start))}: ${l.next.name}`), ...(which === "night" ? [] : notes.map((n) => el("p", {}, `Note${n.from ? ` from ${n.from}` : ""}: ${n.text}`)))];
   const lock = l.locks.length > 0 && button(l.locks.length === 1 ? `Lock ${nameOf(l.locks[0])}` : "Lock the doors", () => run(() => hub.call("lock", "lock", {}, l.locks.map((e) => e.id)), "Locked"), { "data-key": "lockAll" });

@@ -109,6 +109,11 @@ export function find(phrase, hub, here, kinds) {
   return named;
 }
 
+/** "Bedroom Fan", without saying the room twice or naming a room it isn't in. */
+export function placed(hub, e) {
+  const r = hub.home.rooms.find((x) => x.id !== "_none" && x.devices.includes(e.id)), n = nameOf(e);
+  return !r || words(n).startsWith(words(r.name)) ? n : `${r.name} ${n}`;
+}
 const called = (l) => (l.length === 1 ? nameOf(l[0]) : l.every((e) => domain(e.id) === "light") ? count(l.length, "light") : count(l.length, "thing"));
 
 /** Everything worth knowing before going out, or before bed. */
@@ -158,8 +163,8 @@ function answer(t, hub, here, now) {
   if (/(whats|what is|read|show).*(shopping|grocery) list|what (do we|should i) (need|buy)/.test(t)) { const l = toBuy(hub); return l.length ? `On the shopping list: ${list(l)}` : "The shopping list is empty"; }
   if (/^(who is|whos|is (anyone|anybody|someone)) (at )?home/.test(t)) { const p = people(hub), h = p.filter((x) => x.home).map((x) => x.name); return !p.length ? "I can't tell who's home yet. Connect everyone's phone in Setup, Connections." : h.length ? `${list(h)} ${h.length === 1 ? "is" : "are"} home` : "Nobody's home"; }
   if (/(how long|how much time).*(timer|left)|timer.*left/.test(t)) return hub.shared.timers.length ? list(hub.shared.timers.map((x) => `${spanText(Math.max(0, (x.end - +now) / 60000))} left on ${x.label}`)) : "No timers are running";
-  if (/^(what|when).*\balarms?\b/.test(t)) { const a = nextAlarm(hub.shared.alarms, now); return a ? `Your next alarm is at ${clockText(a.at)}${ID(a.at) === ID(now) ? " today" : ID(a.at) === ID(new Date(+now + 864e5)) ? " tomorrow" : ` on ${a.at.toLocaleDateString("en", { weekday: "long" })}`}` : "No alarms are set"; }
-  if (/^(what|whats|which|is|are|did i leave).*\b(still on|left on|leave anything on|leave .*on|anything on|things are on|devices are on|lights are on|any lights on|lights on|everything off)\b/.test(t) || t === "whats on") { const l = leaving(hub, now).on.filter((e) => !/light/.test(t) || domain(e.id) === "light"); return l.length ? `On now: ${list(l.map((e) => `${hub.home.rooms.find((r) => r.devices.includes(e.id))?.name} ${nameOf(e)}`))}` : /light/.test(t) ? "No lights are on" : "Everything is off"; }
+  if (/^(what|when|is|are|do|which).*\balarms?\b/.test(t)) { const a = nextAlarm(hub.shared.alarms, now); return a ? `Your next alarm is at ${clockText(a.at)}${ID(a.at) === ID(now) ? " today" : ID(a.at) === ID(new Date(+now + 864e5)) ? " tomorrow" : ` on ${a.at.toLocaleDateString("en", { weekday: "long" })}`}` : "No alarms are set"; }
+  if (/^(what|whats|which|is|are|did i leave).*\b(still on|left on|leave anything on|leave .*on|anything on|things are on|devices are on|lights are on|any lights on|lights on|everything off)\b/.test(t) || t === "whats on") { const l = leaving(hub, now).on.filter((e) => !/light/.test(t) || domain(e.id) === "light"); return l.length ? `On now: ${list(l.map((e) => placed(hub, e)))}` : /light/.test(t) ? "No lights are on" : "Everything is off"; }
   if (/^(are|is).*\b(doors?|windows?|house|home)\b.*\b(open|closed|shut|secure|locked|unlocked|safe)\b/.test(t)) {
     const what = t.replace(/^(are|is) /, "").replace(/\b(open|closed|shut|secure|locked|unlocked|safe|any|all)\b/g, "").trim();
     const l = [...hub.states.values()].filter((e) => (domain(e.id) === "lock" || ["door", "window", "garage_door", "opening"].includes(e.attr.device_class)) && (/^(the )?(doors?|windows?|house|home)$/.test(what) || words(nameOf(e)).includes(words(what.replace(/^the /, "")))));
@@ -206,7 +211,7 @@ function one(raw, hub, here, now) {
     if (/^(set|start)/.test(t)) return say("For how long? Try: timer for 10 minutes");
   }
   if (/^(cancel|delete|remove|turn off|clear|stop) (the |my |all |all my )?.*alarms?$/.test(t)) return { do: "cancelAlarm", at: moment(`at ${t}`, now, true)?.time };
-  if (/\balarm\b|^wake (me|us)/.test(t)) {
+  if (/\balarm\b|^wake (me|us)/.test(t) && !/^(what|whats|when|whens|is|are|do|which)\b/.test(t)) {
     const n = /\bin\b/.test(t) && minutes(t), a = n ? { at: new Date(+now + n * 6e4) } : moment(t, now, true);
     if (a) { const at = a.at, time = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`, days = daysIn(t); return { do: "alarm", time, days, date: days.length ? null : ID(at), label: /wake/.test(t) ? "Time to wake up" : "Alarm" }; }
     return say("What time? Try: wake me at 6:30");
