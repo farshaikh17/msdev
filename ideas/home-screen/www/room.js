@@ -46,11 +46,18 @@ function deviceRow(e, room) {
   } else if (d === "lock") {
     say = word(e.state);
     if (e.state === "locked") main.push(unlocking === e.id
-      ? act("Press again to unlock", () => { unlocking = null; call("unlock"); }, "lock")
+      ? act("Press again to unlock", async () => { unlocking = null; if (await S.guard()) call("unlock"); }, "lock")
       : act("Unlock", () => { unlocking = e.id; S.draw(); setTimeout(() => { if (unlocking === e.id) { unlocking = null; S.draw(); } }, 5000); }, "lock"));
     else main.push(act("Lock", () => call("lock"), "lock"));
   } else if (d === "vacuum") { say = word(e.state); main.push(act("Clean", () => call("start")), act("Go home", () => call("return_to_base"))); }
-  else if (d === "camera") {
+  else if (d === "remote") {
+    const key = (text, command, label) => act(text, () => call("send_command", { command }), command, label ? { "aria-label": label } : {});
+    say = on || e.state === "on" ? "On" : "Off";
+    main.push(act(e.state === "on" ? "Turn off" : "Turn on", () => call(e.state === "on" ? "turn_off" : "turn_on"), "power"));
+    more.push(el("div", { class: "pad" }, key("▲", "DPAD_UP", "Up"), key("◀", "DPAD_LEFT", "Left"), key("OK", "DPAD_CENTER"), key("▶", "DPAD_RIGHT", "Right"), key("▼", "DPAD_DOWN", "Down")),
+      el("div", { class: "pick" }, key("Go back", "BACK"), key("Home", "HOME"), key("Play or pause", "MEDIA_PLAY_PAUSE"), key("Quieter", "VOLUME_DOWN"), key("Louder", "VOLUME_UP"),
+        [["YouTube", "https://www.youtube.com"], ["Netflix", "https://www.netflix.com/title"], ["Prime Video", "https://app.primevideo.com"]].map(([n, activity]) => act(n, () => call("turn_on", { activity })))));
+  } else if (d === "camera") {
     say = "";
     if (e.attr.access_token) more.push(el("img", { class: "camera", alt: nameOf(e), src: `/api/camera_proxy_stream/${e.id}?token=${e.attr.access_token}`, "data-stay": e.id }));
   } else if (d === "media_player") {

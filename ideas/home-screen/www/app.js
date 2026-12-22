@@ -1,22 +1,25 @@
 // Puts the pages together: drawing, waking and resting, remotes, alarms, and starting up.
-import { alerts, glow, left, nameOf, nearest, sayStep } from "./model.js";
-import { finishSignIn, HomeAssistant, isHomeAssistant, signIn } from "./home-assistant.js";
+import { alarmDone, alarmDue, alerts, glow, left, nameOf, nearest, sayStep } from "./model.js";
+import { finishSignIn, HomeAssistant, isHomeAssistant, signIn, signOut } from "./home-assistant.js";
 import { SampleHome } from "./sample.js";
-import { button, chime, date, el, me, readySound, S, time } from "./ui.js";
+import { button, canListen, chime, date, el, me, readySound, S, small, time, toast, waitForName } from "./ui.js";
 import { arrangeView, clock, glance, planView, playing, rooms, status, things } from "./plan.js";
 import { roomView } from "./room.js";
 import { stopTimer, todayView } from "./today.js";
-import { askView } from "./ask.js";
+import { handle, hearAndDo, talkView } from "./talk.js";
+import { momentView } from "./moments.js";
+import { houseView } from "./house.js";
+import { connectView } from "./connect.js";
 import { routinesView } from "./routines.js";
 import { setupView } from "./setup.js";
 
 const app = document.getElementById("app"), over = document.getElementById("over");
-const PAGES = { plan: planView, arrange: arrangeView, today: todayView, ask: askView, routines: routinesView, setup: setupView };
+const PAGES = { plan: planView, arrange: arrangeView, today: todayView, talk: talkView, moment: momentView, house: houseView, connect: connectView, routines: routinesView, setup: setupView };
 
 // ---------- drawing ----------
 
 let dragging = false, waiting = false, drawnAs = "";
-const typing = () => { const a = document.activeElement; return app.contains(a) && (a.tagName === "SELECT" || (a.tagName === "INPUT" && a.type !== "range")); };
+const typing = () => { const a = document.activeElement; return app.contains(a) && (["SELECT", "TEXTAREA"].includes(a.tagName) || (a.tagName === "INPUT" && a.type !== "range")); };
 
 /** Draw what's on screen now, keeping the focus, the scroll and any camera picture where they were. */
 S.draw = function draw(around) {
@@ -43,7 +46,7 @@ S.draw = function draw(around) {
 };
 /** Renew everything except the box being typed in, so the phone's keyboard stays open. */
 function renewAround(old, fresh, box) {
-  const holds = (n) => n.nodeType === 1 && (n.id === box.id || [...n.querySelectorAll("input, select")].some((x) => x.dataset.key === box.dataset.key));
+  const holds = (n) => n.nodeType === 1 && (n.id === box.id || [...n.querySelectorAll("input, select, textarea")].some((x) => x.dataset.key === box.dataset.key));
   const keep = [...old.childNodes].find((n) => n.contains(box)), i = fresh.findIndex(holds);
   if (!box.dataset.key || !keep || i < 0) return false;
   for (const n of [...old.childNodes]) if (n !== keep) n.remove();
@@ -58,12 +61,58 @@ const drawSoon = () => { if (!queued) { queued = true; requestAnimationFrame(() 
 S.soon = drawSoon;
 
 S.go = function go(to) {
+  if (["setup", "routines", "connect", "arrange"].includes(to) && !trusted()) return S.guard().then((ok) => ok && go(to));
   const from = S.view;
   S.view = to;
   S.draw();
   // Leave a remote's highlight somewhere sensible.
   (app.querySelector(to === "plan" ? `[data-key="go:${CSS.escape(from)}"], [data-key="room:${CSS.escape(from)}"]` : ".back"))?.focus({ preventScroll: true });
 };
+
+/** Open Talk, and listen straight away where that's possible. */
+S.talk = () => { if (S.resting) { S.resting = false; stir(); } S.go("talk"); if (canListen()) hearAndDo(); else document.getElementById("words")?.focus(); };
+
+S.ask = (text) => { S.go("talk"); handle(text); };
+
+/** This screen in its own small window: always on top where the browser can, or an ordinary little window. */
+S.popOut = async () => {
+  const address = `${location.origin}${location.pathname}?small${S.hub?.sample ? "&sample" : ""}`;
+  try {
+    const w = await documentPictureInPicture.requestWindow({ width: 400, height: 680 });
+    w.document.body.style.margin = "0";
+    const f = w.document.createElement("iframe");
+    f.src = address; f.allow = "microphone; autoplay"; f.style.cssText = "border:0;width:100vw;height:100vh";
+    w.document.body.append(f);
+  } catch { if (!open(address, "home-screen", "popup,width=400,height=680")) toast("The browser blocked the window. Allow pop-ups for this page."); }
+};
+
+// ---------- the PIN ----------
+
+let trustedUntil = 0;
+const trusted = () => !S.hub?.shared.prefs.pin || Date.now() < trustedUntil;
+/** Ask for the PIN if there is one. True when it's right, or was given in the last three minutes. */
+S.guard = () => trusted() ? Promise.resolve(true) : new Promise((done) => {
+  let typed = "", wrong = 0;
+  const pin = S.hub.shared.prefs.pin, dots = el("p", { class: "dots", "aria-live": "polite" }), said = el("p", { class: "note" }, "Enter the PIN");
+  const finish = (ok) => { if (ok) trustedUntil = Date.now() + 180_000; box.close(); box.remove(); done(ok); };
+  const press = (k) => {
+    if (wrong >= 5) return;
+    typed = k === "back" ? typed.slice(0, -1) : typed + k;
+    if (typed.length === pin.length) {
+      if (typed === pin) return finish(true);
+      typed = ""; wrong += 1; forgot.hidden = false; said.textContent = wrong < 5 ? "That's not it. Try again." : "Wait 30 seconds.";
+      if (wrong >= 5) setTimeout(() => { wrong = 0; said.textContent = "Enter the PIN"; }, 30_000);
+    }
+    dots.textContent = "●".repeat(typed.length) + "○".repeat(pin.length - typed.length);
+  };
+  // Signing in again with the home's password proves who you are, and opens Setup for a new PIN.
+  const forgot = button("Forgot it? Sign in again", async () => { if (S.hub.sample) return finish(true); await signOut(); location.reload(); }, { class: "quiet", hidden: true });
+  const box = el("dialog", { class: "pin", oncancel: (ev) => { ev.preventDefault(); finish(false); }, onkeydown: (ev) => { if (/^\d$/.test(ev.key)) press(ev.key); else if (ev.key === "Backspace") { ev.preventDefault(); press("back"); } } },
+    said, dots, el("div", {}, [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => button(`${n}`, () => press(`${n}`))), button("Cancel", () => finish(false), { class: "quiet" }), button("0", () => press("0")), button("⌫", () => press("back"), { class: "quiet", "aria-label": "Delete" })), forgot);
+  press("back");
+  document.body.append(box);
+  box.showModal();
+});
 
 // ---------- resting ----------
 
@@ -88,7 +137,7 @@ function restView() {
 let restTimer;
 function stir() {
   clearTimeout(restTimer);
-  if (!me.restAfter) return;
+  if (!me.restAfter || small) return; // a window on a laptop has nothing to rest
   restTimer = setTimeout(() => {
     if (!over.hidden) return stir();
     document.activeElement?.blur?.();
@@ -117,16 +166,27 @@ function wake(ev) {
 
 // ---------- alarms: timers, messages, the doorbell and danger ----------
 
-const seen = new Set(), spokenFor = new Set();
+const seen = new Set(), spokenFor = new Set(), doing = new Set();
+/** Things asked for later are done by the screen that was asked, or by any other if that one is gone. */
+async function doLater(t) {
+  if (doing.has(t.id)) return;
+  doing.add(t.id);
+  await S.hub.save("timers", S.hub.shared.timers.filter((x) => x.id !== t.id)).catch(() => {});
+  if (S.hub.now() - t.end < 10 * 60_000) handle(t.text);
+}
 let bell = null, showing = "", ringing;
 function alarms() {
-  const { hub } = S, now = hub.now(), due = hub.shared.timers.filter((t) => t.end <= now), m = hub.shared.message;
+  const { hub } = S, now = hub.now(), past = hub.shared.timers.filter((t) => t.end <= now), due = past.filter((t) => !t.text), m = hub.shared.message;
   const danger = alerts(hub.states).filter((a) => a.urgent);
   for (const s of seen) if (s.startsWith("danger:") && !danger.some((a) => `danger:${a.text}` === s)) seen.delete(s); // so it can warn again
+  if (hub.online) for (const t of past) if (t.text && (t.by === me.id || now - t.end > 15_000)) doLater(t);
+  const clockNow = new Date(now), awake = hub.shared.alarms.filter((a) => alarmDue(a, clockNow));
   const list = [
     ...danger.map((a) => ({ key: `danger:${a.text}`, title: a.text, note: "Check it now.", urgent: true, loud: true })),
     bell && { key: bell.key, title: "Someone's at the door", camera: bell.camera, note: nameOf(hub.states.get(bell.id)) },
     ...due.map((t) => ({ key: `timer:${t.id}`, title: t.label, note: "Time's up", loud: true, close: () => stopTimer(t.id) })),
+    ...awake.map((a) => ({ key: `alarm:${a.id}:${clockNow.toDateString()}`, title: a.label, note: time(clockNow, true), loud: true,
+      close: () => hub.save("alarms", alarmDone(hub.shared.alarms, a.id, clockNow)), again: () => hub.save("timers", [...hub.shared.timers, { id: `${Date.now()}`, label: a.label, end: hub.now() + 9 * 60_000, by: me.id }]) })),
     m && m.by !== me.id && now - m.at < 2 * 60_000 && { key: `message:${m.id}`, title: m.text, note: m.from ? `From ${m.from}` : null },
   ].filter((a) => a && !seen.has(a.key));
 
@@ -145,7 +205,7 @@ function alarms() {
   const close = () => { seen.add(top.key); top.close?.(); stir(); alarms(); };
   const cam = top.camera && hub.states.get(top.camera);
   over.replaceChildren(el("div", {}, cam?.attr.access_token && el("img", { class: "camera", alt: "Door camera", src: `/api/camera_proxy_stream/${cam.id}?token=${cam.attr.access_token}` }),
-    el("h2", {}, top.title), top.note && el("p", {}, top.note), button(top.loud ? "Stop" : "Close", close)));
+    el("h2", {}, top.title), top.note && el("p", {}, top.note), button(top.loud ? "Stop" : "Close", close), top.again && button("Nine more minutes", () => { top.again(); close(); }, { class: "again" })));
   over.querySelector("button").focus();
   chime(2);
   if (top.loud) { let n = 0; ringing = setInterval(() => (++n < 60 ? chime(2) : clearInterval(ringing)), 3000); } // three minutes at most
@@ -165,7 +225,9 @@ addEventListener("keydown", (ev) => {
   if (S.hub && S.resting) return wake(ev);
   readySound();
   stir();
-  const at = document.activeElement, area = over.hidden ? document : over;
+  const dialog = document.querySelector("dialog[open]");
+  const at = document.activeElement, area = dialog || (over.hidden ? document : over);
+  if (dialog && ev.key === "Escape") return;
   if (["Escape", "GoBack", "BrowserBack"].includes(ev.key)) {
     if (!over.hidden) { ev.preventDefault(); return over.querySelector("button")?.click(); }
     if (S.hub && S.view !== "plan") { ev.preventDefault(); return S.go(S.view === "arrange" ? "setup" : "plan"); }
@@ -206,7 +268,13 @@ setInterval(() => {
   if (!S.hub) return;
   for (const n of document.querySelectorAll("[data-left]")) n.textContent = left(n.dataset.left - S.hub.now());
   alarms();
+  waitForName(me.handsFree && !S.hearing, (text) => { S.resting = false; stir(); if (text) { S.go("talk"); handle(text, true); } else { chime(1); S.talk(); } });
 }, 1000);
+// Kiosk apps can see someone walk up.
+const nearby = () => { stir(); if (S.resting) { S.resting = false; S.draw(); } };
+for (const what of ["motion", "face", "proximity", "wakeword"]) addEventListener(`kiosksatellite:${what}`, nearby);
+window.homeNearby = nearby;
+try { window.fully?.bind("onMotion", "homeNearby()"); } catch { /* not that app */ }
 
 /** When a newer version has been installed, start it the next time nobody is using the screen. */
 async function newVersion() {
@@ -240,7 +308,10 @@ function welcome(found, problem) {
 
 tick();
 stayAwake();
-if (document.body.dataset.home === "sample") begin(SampleHome);
+document.documentElement.classList.toggle("small", small);
+const fresh = new URLSearchParams(location.search);
+if (fresh.has("code")) trustedUntil = Date.now() + 300_000;
+if (document.body.dataset.home === "sample" || fresh.has("sample")) begin(SampleHome);
 else if (await isHomeAssistant()) {
   try { (await finishSignIn()) ? begin(HomeAssistant) : welcome(true); } catch { welcome(true, "Sign-in didn't finish. Please try again."); }
 } else welcome(false);

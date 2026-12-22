@@ -1,6 +1,8 @@
 // The first page: the floor plan, the clock beside it, and arranging the rooms.
 import { alerts, COLS, domain, glow, isOn, layout, left, moveRoom, nameOf, summary } from "./model.js";
-import { button, date, el, me, page, run, S, sky, time, toast } from "./ui.js";
+import { button, date, el, field, me, page, run, S, sky, small, time, toast } from "./ui.js";
+import { openMoment } from "./moments.js";
+import { people } from "./words.js";
 
 const ent = (id) => S.hub.states.get(id);
 export const things = (room) => room.devices.map(ent).filter(Boolean);
@@ -43,8 +45,10 @@ export function glance() {
   return el("div", { class: "glance" },
     warn.slice(0, 2).map((a) => el("p", { class: a.urgent ? "urgent" : "warn" }, a.text)),
     hub.shared.timers.slice(0, 2).map((t) => el("p", {}, el("b", { "data-left": t.end }, left(t.end - hub.now())), ` ${t.label}`)),
-    song && el("p", {}, `Playing ${song.attr.media_title}`),
+    song && (S.resting ? el("p", {}, `Playing ${song.attr.media_title}`) : el("div", { class: "song" }, el("p", {}, song.attr.media_title), button("Pause", () => run(() => hub.call("media_player", "media_pause", {}, song.id)), { "data-key": "pause" }), button("Next", () => run(() => hub.call("media_player", "media_next_track", {}, song.id)), { "data-key": "next" }))),
     next && el("p", {}, `${new Date(next.start) < new Date() ? "Now" : time(new Date(next.start), true)} ${next.name}`),
+    hub.shared.notes[0] && el("p", {}, hub.shared.notes[0].text),
+    people(hub).some((p) => p.home) && el("p", {}, `Home: ${people(hub).filter((p) => p.home).map((p) => p.name).join(", ")}`),
     status() && el("p", { class: "note" }, status()));
 }
 
@@ -62,7 +66,9 @@ export function planView() {
   const watch = me.big && el("div", { class: "scenes" }, [["YouTube", "https://www.youtube.com/"], ["Netflix", "https://www.netflix.com/browse"], ["Prime Video", "https://www.primevideo.com/"], ["Hotstar", "https://www.hotstar.com/"]].map(([n, href]) => el("a", { class: "button", href, "data-key": n }, n)));
   return [
     el("aside", {}, clock(), glance(),
-      el("nav", {}, [["ask", "Ask"], ["today", "Today"], ["routines", "Routines"], ["setup", "Setup"]].map(([v, t]) => button(t, () => S.go(v), { "data-key": `go:${v}` })))),
+      el("nav", {}, button("Talk", () => S.talk(), { class: "go talk", "data-key": "go:talk" }), button("Today", () => S.go("today"), { "data-key": "go:today" }), button("House", () => S.go("house"), { "data-key": "go:house" }), button("Leaving", () => openMoment("leave"), { "data-key": "go:moment" }), button("Setup", () => S.go("setup"), { "data-key": "go:setup" }))),
+    // A small window on a laptop starts with somewhere to type.
+    small && el("form", { class: "ask", onsubmit: (ev) => { ev.preventDefault(); const text = S.draft.words.trim(); if (text) { S.draft.words = ""; S.ask(text); } } }, field("words", "Ask for anything", { placeholder: "Turn off the lights", enterkeyhint: "send" }), el("button", { class: "go", "data-key": "send" }, "Ask")),
     el("div", { class: "main" },
       list.length
         ? el("div", { class: "rooms", style: { "--rows": rows } }, list.map((r) => roomBlock(r, cells[r.id], rows)))
@@ -70,7 +76,7 @@ export function planView() {
             el("p", {}, "Things you've already connected to Home Assistant appear here by themselves. Things only Alexa or Google can control are added in Setup."), button("Open Setup", () => S.go("setup")))
         : el("div", { class: "empty" }, el("h2", {}, hub.online ? "Every room is hidden" : "Connecting to your home")),
       watch,
-      hub.home.rooms.length > 0 && el("div", { class: "scenes" }, hub.home.scenes.map((id) => button(nameOf(ent(id)), () => runScene(id), { "data-key": id })), button("All off", allOff, { class: "quiet" }))),
+      hub.home.rooms.length > 0 && el("div", { class: "scenes" }, button("Good night", () => openMoment("night"), { "data-key": "good-night" }), hub.home.scenes.filter((id) => !/^good ?night$/i.test(nameOf(ent(id)))).map((id) => button(nameOf(ent(id)), () => runScene(id), { "data-key": id })), button("All off", allOff, { class: "quiet" }))),
   ];
 }
 

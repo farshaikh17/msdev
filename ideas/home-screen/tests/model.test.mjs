@@ -59,7 +59,7 @@ test("sensors: averages, open doors, and nothing from a dead sensor", () => {
 
 test("danger comes before notes; a dead battery sensor isn't a low battery", () => {
   const a = alerts(map(e("binary_sensor.d", "on", { device_class: "door", friendly_name: "Front door" }), e("sensor.b", "9", { device_class: "battery", friendly_name: "Remote battery" }), e("sensor.u", "unavailable", { device_class: "battery" }), e("binary_sensor.g", "on", { device_class: "gas", friendly_name: "Kitchen" })));
-  assert.deepEqual(a.map((x) => x.text), ["Gas: Kitchen", "Front door is open", "Remote battery: 9%"]);
+  assert.deepEqual(a.map((x) => x.text), ["Gas: Kitchen", "Front door is open", "Remote battery 9%"]);
 });
 
 const rooms = (...n) => n.map((k, i) => ({ id: `r${i}`, devices: Array(k).fill("x") }));

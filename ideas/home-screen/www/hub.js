@@ -5,9 +5,11 @@ export class Hub {
   states = new Map();
   home = { rooms: [], allRooms: [], speakers: [], scenes: [], routines: [], lists: [], calendars: [], weather: null, cameraOf: () => undefined };
   online = false;
-  /** Shared by all screens: the floor plan, speaker-only devices, timers and the last message. */
-  shared = { plan: null, buttons: [], timers: [], message: null };
+  /** Shared by all screens: the floor plan, speaker-only devices, timers, the last message, alarms, notes and choices. */
+  shared = { plan: null, buttons: [], timers: [], message: null, alarms: [], notes: [], prefs: {} };
   items = new Map(); // a list's id to its items
+  /** What's connected, for the Connections page and for choosing who answers. */
+  info = { components: [], entries: [], agents: [], ears: null, mouth: null, cloud: null };
   events = [];
   forecast = [];
   skew = 0; // how far this screen's clock is from Home Assistant's
@@ -22,6 +24,10 @@ export class Hub {
     for (const b of this.shared.buttons)
       this.states.set(b.id, { id: b.id, state: domain(b.id) === "climate" && b.is ? "cool" : b.is ? "on" : "off", attr: { friendly_name: b.name, spoken: true } });
   }
+
+  /** Who gets what the home itself doesn't understand, and who plays music. */
+  helper() { return this.speaker(this.shared.prefs.helper) || this.home.speakers.find((s) => s.kind === "google") || this.home.speakers[0]; }
+  player() { return this.speaker(this.shared.prefs.music) || this.home.speakers.find((s) => s.kind === "alexa") || this.home.speakers[0]; }
 
   speaker(device) { return this.home.speakers.find((s) => s.device === device); }
 

@@ -1,6 +1,6 @@
 // What the screen knows about the home, worked out from Home Assistant's lists. No drawing, no network.
 
-export const KINDS = ["light", "switch", "fan", "climate", "cover", "media_player", "lock", "vacuum", "camera"];
+export const KINDS = ["light", "switch", "fan", "climate", "cover", "media_player", "lock", "vacuum", "camera", "remote"];
 const SENSES = ["temperature", "humidity"];
 const OPENINGS = ["door", "window", "garage_door", "opening"];
 const DANGERS = { smoke: "Smoke", gas: "Gas", carbon_monoxide: "Carbon monoxide", moisture: "Water leak" };
@@ -14,7 +14,7 @@ export function isOn(e) {
   const s = e.state;
   if (["unavailable", "unknown", "off", "closed", "idle", "standby", "paused", "docked", "locked"].includes(s)) return false;
   const d = domain(e.id);
-  if (d === "camera") return false;
+  if (d === "camera" || d === "remote") return false;
   return d === "cover" ? s === "open" || s === "opening" : true;
 }
 
@@ -73,6 +73,7 @@ export function buildHome({ areas, devices, entities, states, google, buttons = 
   for (const [id, e] of states) {
     if (!shown(id)) continue;
     const d = domain(id), kind = e.attr?.device_class;
+    if (d === "remote" && listed.get(id)?.pl !== "androidtv_remote") continue; // only a TV's remote has arrows
     if (KINDS.includes(d)) (rooms.get(areaOf(id)) || loose).devices.push(id);
     else if ((d === "sensor" && SENSES.includes(kind)) || (d === "binary_sensor" && ["motion", "occupancy", ...OPENINGS].includes(kind))) rooms.get(areaOf(id))?.senses.push(id);
   }
@@ -96,8 +97,8 @@ export function buildHome({ areas, devices, entities, states, google, buttons = 
     rooms: all.filter((r) => r.devices.length || r.senses.length),
     allRooms: areas.map((a) => ({ id: a.area_id, name: a.name })),
     speakers,
-    scenes: ids.filter((id) => (domain(id) === "scene" && shown(id)) || id.startsWith("script.hs_")),
-    routines: ids.filter((id) => domain(id) === "automation" && String(states.get(id).attr.id).startsWith("hs_")),
+    scenes: ids.filter((id) => (domain(id) === "scene" && shown(id)) || /^script\.hs_(?!voice)/.test(id)),
+    routines: ids.filter((id) => domain(id) === "automation" && /^hs_(?!voice|alarm)/.test(states.get(id).attr.id)),
     lists: ids.filter((id) => domain(id) === "todo" && shown(id)),
     calendars: ids.filter((id) => domain(id) === "calendar" && shown(id)),
     weather: ids.find((id) => domain(id) === "weather") || null,
@@ -126,7 +127,7 @@ export function alerts(states) {
       if (DANGERS[kind]) urgent.push({ urgent: true, text: `${DANGERS[kind]}: ${nameOf(e)}` });
       else if (OPENINGS.includes(kind)) notes.push({ text: `${nameOf(e)} is open` });
     } else if (d === "lock" && ["unlocked", "open", "jammed"].includes(e.state)) notes.push({ text: `${nameOf(e)} is ${e.state === "jammed" ? "jammed" : "unlocked"}` });
-    else if (d === "sensor" && kind === "battery" && e.state !== "" && Number(e.state) < 15) notes.push({ text: `${nameOf(e)}: ${Math.round(e.state)}%` });
+    else if (d === "sensor" && kind === "battery" && e.state !== "" && Number(e.state) < 15) notes.push({ text: `${nameOf(e).replace(/ battery( level)?$/i, "")} battery ${Math.round(e.state)}%` });
   }
   return [...urgent, ...notes];
 }
@@ -265,6 +266,57 @@ export function snapshot(list, buttons, speakers) {
     entities[e.id] = v;
   }
   return [...(Object.keys(entities).length ? [{ action: "scene.apply", data: { entities } }] : []), ...turnSteps(true, on, buttons, speakers), ...turnSteps(false, off, buttons, speakers)];
+}
+
+// ---------- alarms ----------
+
+const dayId = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const WEEKDAY = (d) => DAYS[(d.getDay() + 6) % 7];
+const RINGS = 10 * 60000;
+
+/** Should this alarm be ringing? For ten minutes after its time, unless someone stopped it today. */
+export function alarmDue(a, now) {
+  if (!a.on || a.done === dayId(now)) return false;
+  const [h, m] = a.time.split(":").map(Number), at = new Date(now);
+  at.setHours(h, m, 0, 0);
+  return now >= at && now - at < RINGS && (a.days.length ? a.days.includes(WEEKDAY(now)) : a.date === dayId(now));
+}
+/** The next alarm to ring, with its time. */
+export function nextAlarm(alarms, now) {
+  let best = null;
+  for (const a of alarms) for (let i = 0; a.on && i < 8; i++) {
+    const at = new Date(now), [h, m] = a.time.split(":").map(Number);
+    at.setDate(at.getDate() + i); at.setHours(h, m, 0, 0);
+    if (at <= now || !(a.days.length ? a.days.includes(WEEKDAY(at)) : a.date === dayId(at))) continue;
+    if (!best || at < best.at) best = { alarm: a, at };
+    break;
+  }
+  return best;
+}
+export const alarmDone = (alarms, id, now) => alarms.flatMap((a) => (a.id !== id ? [a] : a.days.length ? [{ ...a, done: dayId(now) }] : []));
+
+/** What Home Assistant itself does when an alarm rings, so it happens with every screen off. */
+export const alarmRoutine = (a, actions) => ({ ...routine({ when: "time", time: a.time, days: a.days.length ? a.days : [...DAYS], what: a.label, actions }), alias: `Alarm ${a.time}`,
+  ...(a.date ? { conditions: [{ condition: "template", value_template: `{{ now().strftime('%Y-%m-%d') == '${a.date}' }}` }] } : {}) });
+
+// ---------- both speakers for every voice ----------
+
+/** Scripts and a sentence rule in Home Assistant, so a voice helper that only knows Home Assistant can use Alexa and Google too. */
+export function voiceLinks(speakers) {
+  const alexa = speakers.find((s) => s.kind === "alexa"), google = speakers.find((s) => s.kind === "google"), says = speakers.filter((s) => s.say), scripts = {}, triggers = [], choose = [];
+  const link = (id, s, name) => {
+    scripts[`hs_voice_${id}`] = { alias: `Ask ${name}`, description: `Sends a command to ${name}. Use it for anything the home itself can't do${id === "alexa" ? ", such as playing music, calling someone, or controlling something only Alexa knows" : ""}. Say it the way a person would say it to ${name}.`, fields: { command: { description: "What to say", required: true, example: "play some jazz", selector: { text: {} } } }, sequence: [commandStep(s, "{{ command }}")], mode: "queued" };
+    triggers.push({ trigger: "conversation", id, command: [`(ask|tell) ${name} [to] {words}`, `${name} {words}`] });
+    choose.push({ conditions: [{ condition: "trigger", id }], sequence: [commandStep(s, "{{ trigger.slots.words }}"), { set_conversation_response: `Asked ${name}` }] });
+  };
+  if (alexa) { link("alexa", alexa, "Alexa"); triggers.push({ trigger: "conversation", id: "play", command: ["play {words}"] }); choose.push({ conditions: [{ condition: "trigger", id: "play" }], sequence: [commandStep(alexa, "play {{ trigger.slots.words }}"), { set_conversation_response: "Playing on Alexa" }] }); }
+  if (google) link("google", google, "Google");
+  if (says.length) {
+    scripts.hs_voice_everyone = { alias: "Tell everyone", description: "Says a message out loud on every speaker in the home.", fields: { message: { description: "The message", required: true, example: "Dinner is ready", selector: { text: {} } } }, sequence: says.map((s) => sayStep(s, "{{ message }}")), mode: "queued" };
+    triggers.push({ trigger: "conversation", id: "everyone", command: ["(tell everyone|announce) {words}"] });
+    choose.push({ conditions: [{ condition: "trigger", id: "everyone" }], sequence: [...says.map((s) => sayStep(s, "{{ trigger.slots.words }}")), { set_conversation_response: "Told everyone" }] });
+  }
+  return { scripts, automation: { alias: "Home screen: both speakers by voice", description: "Made on the home screen", triggers, conditions: [], actions: [{ choose }], mode: "queued" } };
 }
 
 /** "9:05" or "1:02:09" left on a timer. */

@@ -8,11 +8,11 @@ const E = (id, name, state, attr = {}) => [id, { id, state, attr: { friendly_nam
 const today = (h, m = 0, plus = 0) => { const d = new Date(); d.setDate(d.getDate() + plus); d.setHours(h, m, 0, 0); return d.toISOString(); };
 
 const ROOMS = {
-  living: ["Living room", "light.living_ceiling light.living_lamp switch.projector fan.living media_player.living_echo sensor.living_t sensor.living_h"],
+  living: ["Living room", "light.living_ceiling light.living_lamp switch.projector remote.projector fan.living media_player.living_echo sensor.living_t sensor.living_h"],
   bed: ["Bedroom", "light.bed_ceiling light.bed_side fan.bed climate.bed cover.bed sensor.bed_t"],
   kitchen: ["Kitchen", "light.kitchen switch.kettle"],
   bath: ["Bathroom", "light.bath switch.geyser"],
-  hall: ["Entrance", "light.hall lock.front binary_sensor.front"],
+  hall: ["Entrance", "light.hall lock.front camera.door binary_sensor.front"],
 };
 const START = [
   E("light.living_ceiling", "Ceiling light", "on", { ...dim, brightness: 215, rgb_color: [255, 214, 150], color_mode: "color_temp", color_temp_kelvin: 2700 }),
@@ -29,6 +29,10 @@ const START = [
   E("light.bath", "Mirror light", "off", { supported_color_modes: ["onoff"] }), E("switch.geyser", "Geyser", "off"),
   E("light.hall", "Hall light", "off", dim), E("lock.front", "Front door lock", "locked"), E("binary_sensor.front", "Front door", "off", { device_class: "door" }),
   E("scene.movie", "Movie night", "unknown"), E("scene.sleep", "Good night", "unknown"), E("scene.morning", "Good morning", "unknown"),
+  E("camera.door", "Door camera", "idle"), E("remote.projector", "Projector", "on"),
+  E("person.a", "Asha", "home"), E("person.b", "Dev", "not_home"),
+  E("sensor.living_p", "Living room power", "86", { device_class: "power", unit_of_measurement: "W" }), E("sensor.ac_p", "AC power", "940", { device_class: "power", unit_of_measurement: "W" }), E("sensor.fridge_p", "Fridge power", "112", { device_class: "power", unit_of_measurement: "W" }),
+  E("sensor.door_b", "Front door sensor", "11", { device_class: "battery" }),
   E("weather.home", "Home", "partlycloudy", { temperature: 23, humidity: 48 }),
   E("todo.shopping", "Shopping list", "3"), E("calendar.family", "Family", "off"),
   E("automation.a", "Every day at sunset: Movie night", "off", { id: "hs_a" }), E("automation.b", "Weekdays at 07:00: Good morning", "on", { id: "hs_b" }),
@@ -40,10 +44,14 @@ export class SampleHome extends Hub {
   areas = Object.entries(ROOMS).map(([area_id, [name]]) => ({ area_id, name }));
   entities = [
     ...Object.entries(ROOMS).flatMap(([ai, [, ids]]) => ids.split(" ").map((ei) => ({ ei, ai }))),
-    { ei: "notify.echo_announce", di: "echo", pl: "alexa_devices" },
+    { ei: "notify.echo_announce", di: "echo", pl: "alexa_devices" }, { ei: "remote.projector", ai: "living", pl: "androidtv_remote" },
   ];
 
+  info = { components: ["alexa_devices", "google_assistant_sdk"], entries: [{ domain: "alexa_devices", state: "loaded" }, { domain: "google_assistant_sdk", state: "loaded" }, { domain: "tuya", state: "setup_error", title: "Smart Life" }, { domain: "met", state: "loaded" }, { domain: "androidtv_remote", state: "loaded" }], agents: [], ears: null, mouth: null, cloud: null };
+
   async start() {
+    this.shared.notes = [{ id: "1", text: "Plumber comes at four", from: "Asha", at: Date.now() - 36e5 }];
+    this.shared.alarms = [{ id: "1", time: "06:30", days: ["mon", "tue", "wed", "thu", "fri"], date: null, label: "Time to wake up", on: true }];
     this.states = new Map(START);
     this.shared.buttons = [{ id: "light.hs_balcony", name: "String lights", room: "balcony", speaker: "echo", on: "turn on the string lights", off: "turn off the string lights", is: false }];
     this.areas.push({ area_id: "balcony", name: "Balcony" });
@@ -59,11 +67,12 @@ export class SampleHome extends Hub {
     this.onChange();
   }
   async save(key, value) { this.shared[key] = value; this.changed(); }
-  async converse(text) {
-    const off = /\boff\b/i.test(text), room = this.home.rooms.find((r) => text.toLowerCase().includes(r.name.toLowerCase()));
-    if (!room || !/turn|switch/i.test(text)) return "This is a sample home. Try \"turn off the kitchen lights\".";
-    await this.turn(!off, room.devices.filter((id) => domain(id) === (/fan/i.test(text) ? "fan" : "light")));
-    return `Turned ${off ? "off" : "on"} the ${/fan/i.test(text) ? "fan" : "lights"}`;
+  async converse(text) { return { text: "", understood: false }; }
+  async look() {}
+  async linkVoices() { this.info.entries.push({ domain: "automation", state: "loaded" }); }
+  async activity() {
+    const ago = (m) => new Date(Date.now() - m * 60000);
+    return [[4, "Counter lights", "on"], [17, "Front door", "closed"], [18, "Front door", "opened"], [19, "Asha", "came home"], [42, "AC", "cool"], [95, "Geyser", "off"], [140, "Weekdays at 07:00: Good morning", "ran"]].map(([m, name, what]) => ({ at: ago(m), name, what }));
   }
   async saveRoutine(id, c) { this.states.set(`automation.${id}`, { id: `automation.${id}`, state: "on", attr: { id, friendly_name: c.alias } }); this.changed(); }
   async removeRoutine(id) { for (const [k, e] of this.states) if (e.attr.id === id) this.states.delete(k); this.changed(); }
@@ -79,7 +88,7 @@ export class SampleHome extends Hub {
 
   async call(dom, service, data = {}, target = [], reply) {
     const set = (id, state, attr = {}) => { const e = this.states.get(id); if (e) this.states.set(id, { ...e, state, attr: { ...e.attr, ...attr } }); };
-    if (reply) return { responses: [{ text: "This is a sample home, so nobody answered." }] };
+    if (reply) return { responses: [{ text: "In your real home, Google's answer shows here." }] };
     if (service === "apply") for (const [id, { state, ...attr }] of Object.entries(data.entities)) set(id, state, attr);
     for (const id of [target].flat()) {
       const e = this.states.get(id);
@@ -93,9 +102,9 @@ export class SampleHome extends Hub {
         if (id === "scene.sleep") { set("switch.projector", "off"); set("media_player.living_echo", "paused"); set("fan.living", "off"); }
         continue;
       }
-      const { brightness_pct, color_temp_kelvin: k, rgb_color, percentage, temperature, hvac_mode, fan_mode, volume_level } = data;
+      const { brightness_pct, brightness_step_pct: more, color_temp_kelvin: k, rgb_color, percentage, temperature, hvac_mode, fan_mode, volume_level } = data;
       if (service === "turn_on") set(id, d === "climate" ? "cool" : "on", d !== "light" ? {} : {
-        brightness: brightness_pct ? Math.round(brightness_pct * 2.55) : e.attr.brightness || 255,
+        brightness: brightness_pct ? Math.round(brightness_pct * 2.55) : more ? Math.min(255, Math.max(3, e.attr.brightness + more * 2.55)) : e.attr.brightness || 255,
         ...(k ? { color_mode: "color_temp", color_temp_kelvin: k, rgb_color: k < 3500 ? [255, 190, 110] : k < 5500 ? [255, 236, 214] : [220, 232, 255] } : {}), ...(rgb_color ? { rgb_color, color_mode: "hs" } : {}) });
       if (service === "turn_off") set(id, "off");
       if (service === "set_percentage") set(id, percentage ? "on" : "off", { percentage });
@@ -107,6 +116,8 @@ export class SampleHome extends Hub {
       if (service === "lock") set(id, "locked");
       if (service === "unlock") set(id, "unlocked");
       if (service === "media_play_pause") set(id, e.state === "playing" ? "paused" : "playing");
+      if (service === "media_pause") set(id, "paused");
+      if (service === "media_play") set(id, "playing");
       if (service === "volume_set") set(id, e.state, { volume_level });
     }
     this.changed();

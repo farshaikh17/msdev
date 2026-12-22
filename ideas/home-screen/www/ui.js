@@ -4,14 +4,19 @@ const SAVED = "home-screen-settings";
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {}; } catch { return {}; } };
 
 /** Settings of this screen only. */
-export const me = { id: Math.random().toString(36).slice(2, 8), name: "", big: false, restAfter: 1, photos: false, nightFrom: 22, nightTo: 6, sayTimers: true, ...load() };
+export const me = { id: Math.random().toString(36).slice(2, 8), name: "", big: false, restAfter: 1, room: "", lang: "", talkBack: true, handsFree: false, photos: false, nightFrom: 22, nightTo: 6, sayTimers: true, ...load() };
 export function remember(change) {
   Object.assign(me, change);
   try { localStorage.setItem(SAVED, JSON.stringify(me)); } catch { /* private browsing: it lasts until closed */ }
 }
 
 /** What the screen is showing. `draw`, `soon` and `go` are filled in by app.js. */
-export const S = { hub: null, view: "plan", resting: false, draft: {}, draw() {}, soon() {}, go() {} };
+export const S = { hub: null, view: "plan", resting: false, draft: {}, draw() {}, soon() {}, go() {}, talk() {}, guard: async () => true };
+
+/** A small window, on a laptop: everything the phone has, in a narrow column. Remembered through signing in. */
+const asked = new URLSearchParams(location.search).has("small");
+try { if (asked) sessionStorage.setItem("home-screen-small", "1"); } catch { /* no storage */ }
+export const small = asked || (() => { try { return sessionStorage.getItem("home-screen-small") === "1"; } catch { return false; } })();
 
 /** Make an element. Text is always set as text, never as HTML. */
 export function el(tag, props = {}, ...kids) {
@@ -74,7 +79,7 @@ export const slider = (key, label, value, set, min = 0, max = 100) => {
 export const toggle = (key, label, on, act) => el("button", { class: "switch", role: "switch", type: "button", "aria-checked": String(!!on), "aria-label": label, "data-key": key, onclick: act }, el("i"));
 
 export const page = (title, ...kids) => el("div", { class: "page" },
-  el("header", {}, button("Back", () => S.go("plan"), { class: "back", "data-key": "back" }), el("h1", {}, title)), kids);
+  el("header", {}, button("Back", () => S.go("plan"), { class: "back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && button("Talk", () => S.talk(), { class: "talk", "data-key": "go:talk" })), kids);
 
 export const time = (d = new Date(), short) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(short ? {} : { hour12: true }) }).replace(short ? /^$/ : /\s?[ap]\.?m\.?/i, "");
 export const date = () => new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
@@ -99,16 +104,56 @@ export function chime(times = 1) {
     o.start(t); o.stop(t + 0.5);
   }
 }
-export function speak(text) { try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); } catch { /* it's on the screen anyway */ } }
+/** Say something through this screen: with the browser's voice, or Home Assistant's if the browser has none. */
+export function speak(text) {
+  if (window.speechSynthesis?.getVoices().length || !S.hub?.info.mouth) {
+    try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); if (me.lang) u.lang = me.lang; speechSynthesis.speak(u); return; } catch { /* no voice here */ }
+  }
+  if (S.hub?.info.mouth) S.hub.say(text).catch(() => {}); // it's on the screen anyway
+}
+export const hush = () => { try { speechSynthesis.cancel(); } catch { /* it wasn't speaking */ } };
 
-/** Listen for one sentence. Only offered where the browser allows it, which needs a secure address. */
+/** Listening needs a secure address (localhost counts). It uses the browser's own ears, or else Home Assistant's. */
 const Ear = window.isSecureContext && (window.SpeechRecognition || window.webkitSpeechRecognition);
-export const canListen = !!Ear;
-export const listen = () => new Promise((ok, no) => {
-  const ear = new Ear();
-  ear.lang = navigator.language;
-  ear.onresult = (ev) => ok(ev.results[0][0].transcript);
-  ear.onerror = (ev) => no(new Error(ev.error === "not-allowed" ? "the microphone isn't allowed for this page" : "I didn't hear anything"));
-  ear.onend = () => no(new Error("I didn't hear anything"));
-  ear.start();
-});
+const mic = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
+export const canListen = () => !!Ear || (mic && !!S.hub?.info.ears);
+export const hasEar = !!Ear;
+let quit = () => {};
+/** Stop listening without doing anything. */
+export const stopListening = () => quit();
+export const listen = (onPart = () => {}) => {
+  hush();
+  waitForName(false);
+  if (!Ear) return S.hub.hear((stop) => (quit = stop));
+  return new Promise((ok, no) => {
+    const ear = new Ear();
+    ear.lang = me.lang || navigator.language;
+    ear.interimResults = true;
+    ear.onresult = (ev) => { const r = ev.results[ev.results.length - 1]; r.isFinal ? ok(r[0].transcript) : onPart(r[0].transcript); };
+    ear.onerror = (ev) => no(new Error({ "not-allowed": "the microphone isn't allowed for this page", network: "listening needs the internet" }[ev.error] || "I didn't hear anything"));
+    ear.onend = () => no(new Error("I didn't hear anything"));
+    quit = () => { no(new Error("stopped")); ear.abort(); };
+    ear.start();
+  });
+};
+
+/** Keep an ear open for "hey home". Whatever follows it in the same breath is the command. */
+let waiting = null;
+export function waitForName(on, heard) {
+  if (!Ear || !on) { const e = waiting; waiting = null; e?.abort(); return; }
+  if (waiting) return;
+  const ear = (waiting = new Ear());
+  ear.lang = me.lang || navigator.language;
+  ear.continuous = true;
+  ear.onresult = (ev) => {
+    const r = ev.results[ev.results.length - 1], m = r.isFinal && r[0].transcript.match(/\b(?:hey|ok|okay|hi) home\b[, ]*(.*)$/i);
+    if (m) { waiting = null; ear.abort(); heard(m[1].trim()); }
+  };
+  let barred = false;
+  ear.onerror = (ev) => { if (ev.error === "not-allowed") barred = true; };
+  ear.onend = () => { if (waiting !== ear) return; waiting = null; if (!barred) setTimeout(() => waitForName(me.handsFree, heard), 1000); };
+  try { ear.start(); } catch { waiting = null; }
+}
+
+/** A text box for several lines. */
+export const area = (key, label, props = {}) => el("label", { class: "field", for: key }, el("span", {}, label), Object.assign(el("textarea", { rows: 4, ...props, id: key, "data-key": key, oninput: (ev) => (S.draft[key] = ev.target.value) }), { value: S.draft[key] || "" }));

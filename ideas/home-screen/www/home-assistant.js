@@ -1,5 +1,5 @@
 // The live connection to Home Assistant: sign-in, a socket that stays open, and commands.
-import { applyStates, buildHome, domain } from "./model.js";
+import { applyStates, buildHome, domain, voiceLinks } from "./model.js";
 import { Hub } from "./hub.js";
 
 const KEY = "home-screen-login";
@@ -115,9 +115,11 @@ export class HomeAssistant extends Hub {
       this.#ask({ type: "get_services" }).catch(() => null),
     ]);
     this.#lists = { areas, devices, entities: shown.entities, google: config.components.includes("google_assistant_sdk") && { say: !services || !!services.notify?.google_assistant_sdk } };
+    this.info.components = config.components;
+    this.look();
     this.states.clear();
     await Promise.all(Object.keys(this.shared).map((k) => this.#ask({ type: "frontend/subscribe_user_data", key: `hs_${k}` }, ({ value }) => {
-      this.shared[k] = value ?? (["buttons", "timers"].includes(k) ? [] : null);
+      this.shared[k] = value ?? (["buttons", "timers", "alarms", "notes"].includes(k) ? [] : k === "prefs" ? {} : null);
       if (k === "buttons") this.#rebuild();
       this.onChange();
     })));
@@ -192,10 +194,81 @@ export class HomeAssistant extends Hub {
 
   save(key, value) { return this.#ask({ type: "frontend/set_user_data", key: `hs_${key}`, value }); }
 
-  /** Ask Home Assistant itself, in plain words. Returns what it answers. */
+  #talk = { id: null, at: 0 };
+  /** Ask Home Assistant in plain words. If it doesn't understand, its AI helper is asked, when there is one. */
   async converse(text) {
-    const r = await this.#ask({ type: "conversation/process", text });
-    return r.response.speech?.plain?.speech || "Done";
+    const ask = async (agent) => {
+      // A follow-up within three minutes belongs to the same conversation.
+      const id = agent && Date.now() - this.#talk.at < 180000 ? this.#talk.id : null;
+      const r = await this.#ask({ type: "conversation/process", text, ...(agent ? { agent_id: agent.id, conversation_id: id } : {}) });
+      if (agent) this.#talk = { id: r.conversation_id, at: Date.now() };
+      return { text: r.response.speech?.plain?.speech || "Done", understood: r.response.response_type !== "error", by: agent?.name || "Home" };
+    };
+    const own = await ask();
+    const agent = this.agent();
+    return own.understood || !agent ? own : ask(agent);
+  }
+  /** The AI helper to use: the one picked in Setup, or the first there is. */
+  agent() { return this.info.agents.find((a) => a.id === this.shared.prefs.agent) || this.info.agents[0]; }
+
+  /** What's connected. Anything this Home Assistant doesn't have simply stays empty. */
+  async look() {
+    const get = (msg) => this.#ask(msg).catch(() => null);
+    const [entries, agents, pipes, cloud] = await Promise.all([get({ type: "config_entries/get" }), get({ type: "conversation/agent/list" }), get({ type: "assist_pipeline/pipeline/list" }), get({ type: "cloud/status" })]);
+    const pipe = (k) => { const l = pipes?.pipelines || [], best = l.find((p) => p.id === pipes.preferred_pipeline); return best?.[k] ? best.id : l.find((p) => p[k])?.id; };
+    Object.assign(this.info, { entries: (entries || []).map((e) => ({ domain: e.domain, state: e.state, title: e.title })), agents: (agents?.agents || []).filter((a) => !["conversation.home_assistant", "homeassistant"].includes(a.id)), ears: pipe("stt_engine"), mouth: pipe("tts_engine"), cloud });
+    this.onChange();
+  }
+
+  /** What happened in the last hours, newest first. */
+  async activity(hours = 12) {
+    const r = await this.#ask({ type: "logbook/get_events", start_time: new Date(Date.now() - hours * 36e5).toISOString() });
+    return r.filter((e) => e.entity_id ? ["light", "switch", "fan", "climate", "cover", "lock", "person", "binary_sensor", "automation", "script", "scene", "vacuum", "event"].includes(domain(e.entity_id)) : e.message)
+      .map((e) => ({ at: new Date(e.when * 1000), id: e.entity_id, name: e.name || e.entity_id, what: e.message || e.state })).filter((e) => e.what && !["unavailable", "unknown"].includes(e.what)).reverse().slice(0, 40);
+  }
+
+  /** Hear one sentence with Home Assistant's own speech recognition, for apps and browsers without any. */
+  async hear(onStop) {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const audio = new AudioContext(), code = "registerProcessor('take', class extends AudioWorkletProcessor { process([[c]]) { if (c) this.port.postMessage(c.slice()); return true; } })";
+    const stop = () => { for (const t of mic.getTracks()) t.stop(); if (audio.state !== "closed") audio.close(); };
+    try {
+      await audio.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: "text/javascript" })));
+      const take = new AudioWorkletNode(audio, "take");
+      return await new Promise((ok, no) => {
+        let to = null, held = [];
+        onStop(() => no(new Error("stopped")));
+        const tooLong = setTimeout(() => no(new Error("I didn't hear anything")), 20000);
+        take.port.onmessage = ({ data }) => {
+          held.push(...data);
+          if (to == null || held.length < 2048) return;
+          const out = new DataView(new ArrayBuffer(1 + held.length * 2));
+          out.setUint8(0, to);
+          held.forEach((v, i) => out.setInt16(1 + i * 2, Math.max(-1, Math.min(1, v)) * 32767, true));
+          held = [];
+          if (this.#ws?.readyState === 1) this.#ws.send(out.buffer);
+        };
+        audio.createMediaStreamSource(mic).connect(take);
+        this.#ask({ type: "assist_pipeline/run", start_stage: "stt", end_stage: "stt", pipeline: this.info.ears, input: { sample_rate: audio.sampleRate } }, ({ type, data }) => {
+          if (type === "run-start") to = data.runner_data.stt_binary_handler_id;
+          if (type === "stt-end") { clearTimeout(tooLong); data.stt_output.text.trim() ? ok(data.stt_output.text) : no(new Error("I didn't hear anything")); }
+          if (type === "error") { clearTimeout(tooLong); no(new Error(/no-text|no_text|vad|wake/.test(data.code) ? "I didn't hear anything" : data.message)); }
+        }).catch(no);
+      });
+    } finally { stop(); }
+  }
+  /** Say something with Home Assistant's voice, through this screen. */
+  async say(text) {
+    const url = await new Promise((ok, no) => this.#ask({ type: "assist_pipeline/run", start_stage: "tts", end_stage: "tts", pipeline: this.info.mouth, input: { text } }, ({ type, data }) => { if (type === "tts-end") ok(data.tts_output.url); if (type === "error") no(new Error(data.message)); }).catch(no));
+    await new Audio(url).play();
+  }
+
+  /** Teach Home Assistant's own voice, and its AI helper, to use Alexa and Google. */
+  async linkVoices() {
+    const { scripts, automation } = voiceLinks(this.home.speakers);
+    for (const [id, c] of Object.entries(scripts)) await this.saveScene(id, c);
+    await this.saveRoutine("hs_voice", automation);
+    await this.#ask({ type: "homeassistant/expose_entity", assistants: ["conversation"], entity_ids: Object.keys(scripts).map((id) => `script.${id}`), should_expose: true });
   }
 
   saveRoutine(id, config) { return this.api("POST", `config/automation/config/${id}`, config); }

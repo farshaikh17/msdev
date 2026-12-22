@@ -10,24 +10,28 @@ const server = http.createServer((q, r) => {
 });
 server.listen(0, async () => {
   const browser = await chromium.launch(), errors = [];
-  const open = async (width, height, settings) => {
-    const c = await browser.newContext({ viewport: { width, height }, locale: "en-IN" }), p = await c.newPage();
+  const open = async (width, height, settings, query = "") => {
+    const c = await browser.newContext({ viewport: { width, height }, locale: "en-IN", deviceScaleFactor: Number(process.env.SCALE || 1) }), p = await c.newPage();
+    c.setDefaultTimeout(6000);
     if (settings) await c.addInitScript((s) => localStorage.setItem("home-screen-settings", JSON.stringify(s)), settings);
     await p.clock.install({ time: new Date("2026-12-22T19:12:00") });
     p.on("pageerror", (e) => errors.push(e.message));
-    await p.goto(`http://localhost:${server.address().port}/`);
-    await p.getByRole("button", { name: "Try a sample home" }).click();
+    await p.goto(`http://localhost:${server.address().port}/${query}`);
+    if (!query) await p.getByRole("button", { name: "Try a sample home" }).click();
     await p.waitForSelector(".room");
     return p;
   };
   const shot = (p, n) => shots && p.screenshot({ path: `${shots}/${n}.png` });
   const btn = (p, name) => p.getByRole("button", { name, exact: true });
+  const typing = async (p) => { const b = btn(p, "Type instead"); if (await b.count()) await b.click({ timeout: 800 }).catch(() => {}); await p.locator("#words").waitFor(); };
+  const say = async (p, text, want) => { await p.locator("#words").fill(text); await p.locator("[data-key=send]").click(); await until(() => p.locator(".talked li").first().innerText(), want, text); };
   const sum = (p, room) => p.locator(".room", { hasText: room }).locator(".sum").innerText();
   const fits = async (p, what) => { const [x, y] = await p.evaluate(() => [app.scrollWidth - app.clientWidth, app.scrollHeight - app.clientHeight]); assert.ok(x <= 0, `${what} is ${x}px too wide`); return y; };
   const until = async (f, want, what) => { let got; for (let i = 0; i < 40; i++) { got = await f(); if (want instanceof RegExp ? want.test(got) : got === want) return; await new Promise((r) => setTimeout(r, 50)); } assert.fail(`${what}: wanted ${want}, got ${got}`); };
-  try {
+  const parts = {
+  async "rooms and today"() {
     const p = await open(915, 412);
-    assert.ok(await fits(p, "Plan") <= 0, "the plan needs scrolling on a phone");
+    await shot(p, "plan"); assert.ok(await fits(p, "Plan") <= 0, "the plan needs scrolling on a phone");
     await shot(p, "plan");
     // a light only Alexa controls
     await btn(p, "Balcony lights").click();
@@ -46,7 +50,7 @@ server.listen(0, async () => {
     await p.getByRole("checkbox", { name: "Onions" }).click();
     await until(() => p.getByRole("checkbox", { name: "Onions" }).getAttribute("aria-checked"), "true", "ticking an item");
     await p.locator("#minutes").fill("2"); await p.locator("#timerName").fill("Rice"); await btn(p, "Start").click();
-    await until(() => p.locator(".count").innerText(), /^(2:00|1:5\d)$/, "timer");
+    await until(() => p.locator("[data-left].count").innerText(), /^(2:00|1:5\d)$/, "timer");
     await fits(p, "Today"); await shot(p, "today");
     await btn(p, "Back").click();
     await p.clock.runFor(121_000);
@@ -56,14 +60,34 @@ server.listen(0, async () => {
     await until(() => p.locator("#over").isHidden(), true, "timer stops");
     // the touch above woke the screen
     await p.waitForSelector(".plan-view");
-    // ask
-    await btn(p, "Ask").click();
-    await p.locator("#words").fill("turn off the kitchen lights"); await p.locator("[data-key=send]").click();
-    await until(() => p.locator(".reply").innerText(), "Turned off the lights", "asking the home");
-    await fits(p, "Ask"); await shot(p, "ask");
-    await btn(p, "Back").click();
+  },
+  async "talking"() {
+    const p = await open(915, 412);
+    // talking: what it does itself, what it passes on, and several things at once
+    await btn(p, "Talk").click(); await typing(p);
+    await say(p, "turn off the kitchen lights and wake me at 6:30", /Counter lights off\. Time to wake up, 6:30 am/);
+    await say(p, "turn off the fan", /Which fan: Living room or Bedroom\?/); await say(p, "bedroom", /Fan off/);
+    await say(p, "how far is the moon", /Google's answer[\s\S]*Answered by Google/);
+    await say(p, "play some jazz", /Asked Echo Dot: play some jazz/);
+    await say(p, "tell everyone dinner is ready", /Told everyone/);
+    await say(p, "turn on the kitchen light in 1 minute", /I'll turn on the kitchen light at/);
+    await fits(p, "Talk"); await shot(p, "talk");
+    await btn(p, "Back").click(); await until(() => sum(p, "Kitchen"), "All off", "kitchen is off"); await p.clock.runFor(61_000); if (await p.locator(".rest-view").count()) await p.mouse.click(5, 5); await until(() => sum(p, "Kitchen"), "1 light", "done later");
+  },
+  async "moments, house and connections"() {
+    const p = await open(915, 412);
+    // the front door's moments
+    await btn(p, "Leaving").click(); await p.getByText("Living room Ceiling light").waitFor(); await fits(p, "Leaving"); await shot(p, "leaving");
+    await btn(p, "Turn it all off").click(); await p.getByText("Lights, fans and AC are all off.").waitFor();
+    await btn(p, "Coming home").click(); await fits(p, "Coming home"); await shot(p, "back"); await btn(p, "Good night").click(); await p.getByText("Next alarm").waitFor(); await fits(p, "Good night"); await shot(p, "night"); await btn(p, "Back").click();
+    // the house, and what it's joined to
+    await btn(p, "House").click(); await p.getByText("940 W").waitFor(); await fits(p, "House"); await shot(p, "house"); await btn(p, "Connections").click();
+    await p.locator('[data-key="open:AI helper"]').click(); await fits(p, "Connections"); await shot(p, "connect"); await btn(p, "Back").click();
+  },
+  async "routines, setup and the PIN"() {
+    const p = await open(915, 412);
     // routines
-    await btn(p, "Routines").click();
+    await btn(p, "Setup").click(); await btn(p, "Routines and scenes").click();
     await p.locator("#at").fill("06:30"); await btn(p, "Sun").click(); await btn(p, "Sat").click();
     await p.locator("#what").selectOption({ label: "Bedroom lights on" }); await btn(p, "Save routine").click();
     await p.getByText("Weekdays at 06:30: Bedroom lights on").waitFor();
@@ -73,8 +97,16 @@ server.listen(0, async () => {
     // setup: a new room with a light Alexa controls
     await btn(p, "Setup").click(); await fits(p, "Setup"); await shot(p, "setup");
     await p.locator("#roomName").fill("Study"); await btn(p, "Add").click();
+    await p.locator("summary").click();
     await p.locator("#btnName").fill("Desk lamp"); await btn(p, "Add it").click();
     await p.getByText("Desk lamp, Study").waitFor();
+    await p.locator("#many").fill("Study: tube light, fan\nBalcony: Water pump"); await btn(p, "Add all").click(); await p.getByText("Water pump, Balcony").waitFor();
+    // a PIN keeps guests out of Setup
+    await p.locator("#pin").fill("2468"); await btn(p, "Save").click(); await btn(p, "Back").click(); await btn(p, "Setup").click();
+    await p.locator("dialog").waitFor(); await shot(p, "pin");
+    for (const n of "1111") await btn(p, n).click();
+    await p.getByText("That's not it").waitFor(); for (const n of "2468") await btn(p, n).click();
+    await p.locator("#roomName").waitFor(); assert.equal(await p.locator("dialog").count(), 0);
     // arranging by hand
     await btn(p, "Arrange rooms").click(); await fits(p, "Arrange"); await shot(p, "arrange");
     const boxOf = (n) => p.locator(".room", { hasText: n }).boundingBox(), a = await boxOf("Kitchen"), b = await boxOf("Bathroom");
@@ -82,6 +114,8 @@ server.listen(0, async () => {
     await until(async () => Math.abs((await boxOf("Kitchen")).x - b.x) < 3, true, "dropping one room on another swaps them");
     await btn(p, "Back").click();
     await p.clock.runFor(61_000); await p.waitForSelector(".rest-view"); await shot(p, "rest");
+  },
+  async "projector"() {
     // the projector, with a remote
     const t = await open(1920, 1080, { big: true });
     await fits(t, "Projector"); await shot(t, "projector");
@@ -89,11 +123,27 @@ server.listen(0, async () => {
     await t.keyboard.press("ArrowRight"); for (let i = 0; i < 5 && !(await at())?.startsWith("room:"); i++) await t.keyboard.press("ArrowRight");
     assert.match(await at(), /^room:/); await t.keyboard.press("Enter"); await t.waitForSelector(".room-view");
     await shot(t, "projector-room"); await t.keyboard.press("Escape"); await t.waitForSelector(".plan-view");
+  },
+  async "upright phone"() {
     const u = await open(412, 915);
     await fits(u, "Upright phone"); await shot(u, "upright");
-    for (const v of ["Today", "Ask", "Routines", "Setup"]) { await btn(u, v).click(); await fits(u, `Upright ${v}`); await shot(u, `upright-${v.toLowerCase()}`); await btn(u, "Back").click(); }
-    assert.deepEqual(errors, []);
-    console.log("All good");
-  } catch (e) { console.error(e.message, errors); process.exitCode = 1; }
+    for (const v of ["Today", "Talk", "House", "Leaving", "Setup"]) { await btn(u, v).click(); await fits(u, `Upright ${v}`); await shot(u, `upright-${v.toLowerCase()}`); await btn(u, "Back").click(); }
+  },
+  async "alarm"() {
+    const u = await open(412, 915);
+    // an alarm rings on its day, and can wait nine more minutes
+    await btn(u, "Talk").click(); await typing(u); await u.locator("#words").fill("set an alarm for 7:20 pm"); await u.locator("[data-key=send]").click(); await until(() => u.locator(".reply").first().innerText(), /7:20 pm/, "alarm set");
+    await u.clock.runFor(9 * 60_000); await until(() => u.locator("#over").innerText(), /Alarm[\s\S]*Nine more minutes/, "alarm rings"); await shot(u, "alarm");
+    await btn(u, "Nine more minutes").click(); await until(() => u.locator("#over").isHidden(), true, "snoozed"); await u.clock.runFor(9 * 60_000 + 2000); await until(() => u.locator("#over").innerText(), /Alarm/, "rings again");
+  },
+  async "small window"() {
+    // the small window for a laptop
+    const d = await open(420, 760, null, "?small&sample"); await fits(d, "Small window"); await shot(d, "laptop");
+    await d.locator("#words").fill("movie night"); await d.locator("#words").press("Enter"); await until(() => d.locator(".reply").first().innerText(), /Movie night is on/, "asking from the small window"); await shot(d, "laptop-talk");
+  },
+  };
+  // The parts don't depend on each other, so they run side by side.
+  const failed = (await Promise.all(Object.entries(parts).map(([name, part]) => part().then(() => null, (e) => `${name}: ${e.message}`)))).filter(Boolean);
+  if (failed.length || errors.length) { console.error([...failed, ...errors].join("\n\n")); process.exitCode = 1; } else console.log("All good");
   await browser.close(); server.close();
 });
