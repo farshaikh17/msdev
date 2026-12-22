@@ -2,6 +2,7 @@
 import { canColour, canDim, canWarm, domain, isOn, level, nameOf, senses } from "./model.js";
 import { button, choose, el, page, run, S, slider, toggle } from "./ui.js";
 import { things } from "./plan.js";
+import { openThing } from "./thing.js";
 
 const MODES = { off: "Off", cool: "Cool", heat: "Heat", heat_cool: "Auto", auto: "Auto", dry: "Dry", fan_only: "Fan" };
 const WHITES = [["Warm", 2700], ["Neutral", 4000], ["Cool", 6500]];
@@ -10,7 +11,7 @@ const word = (s) => s[0].toUpperCase() + s.slice(1).replace(/_/g, " ");
 
 let unlocking = null; // unlocking takes a second press
 
-function deviceRow(e, room) {
+export function deviceRow(e, room, alone) {
   const { hub } = S, d = domain(e.id), on = isOn(e), f = e.attr.supported_features || 0, gone = e.state === "unavailable";
   const call = (service, data, dom = d) => run(() => hub.call(dom, service, data, e.id));
   const act = (text, fn, key = text, props = {}) => button(text, fn, { "data-key": `${e.id}:${key}`, ...props });
@@ -49,7 +50,14 @@ function deviceRow(e, room) {
       ? act("Press again to unlock", async () => { unlocking = null; if (await S.guard()) call("unlock"); }, "lock")
       : act("Unlock", () => { unlocking = e.id; S.draw(); setTimeout(() => { if (unlocking === e.id) { unlocking = null; S.draw(); } }, 5000); }, "lock"));
     else main.push(act("Lock", () => call("lock"), "lock"));
-  } else if (d === "vacuum") { say = word(e.state); main.push(act("Clean", () => call("start")), act("Go home", () => call("return_to_base"))); }
+  } else if (d === "vacuum") { 
+    const battery = hub.states.get(hub.home.sibling(e.id, "battery"))?.state ?? e.attr.battery_level, busy = e.state === "cleaning";
+    say = [{ error: "Needs help" }[e.state] || word(e.state), battery != null && `battery ${Math.round(battery)}%`].filter(Boolean).join(", ");
+    main.push(busy && f & 4 ? act("Pause", () => call("pause"), "clean") : act(e.state === "paused" ? "Carry on" : "Clean", () => call("start"), "clean"), f & 16 && e.state !== "docked" && act("Go home", () => call("return_to_base")), f & 512 && act("Find it", () => call("locate")));
+    if (f & 32 && e.attr.fan_speed_list?.length > 1) more.push(choose(`${nameOf(e)} suction`, e.attr.fan_speed_list.map((m) => [m, word(String(m))]), e.attr.fan_speed, (m) => call("set_fan_speed", { fan_speed: m })));
+    // Only vacuums that know rooms, and only while there's space for it.
+    if (f & 16384 && alone) more.push(el("div", { class: "pick", role: "group", "aria-label": "Clean one room" }, hub.home.allRooms.map((r) => act(`Clean ${r.name.toLowerCase()}`, () => call("clean_area", { cleaning_area_id: [r.id] })))));
+  }
   else if (d === "remote") {
     const key = (text, command, label) => act(text, () => call("send_command", { command }), command, label ? { "aria-label": label } : {});
     say = on || e.state === "on" ? "On" : "Off";
@@ -68,9 +76,9 @@ function deviceRow(e, room) {
     if (f & 4 && e.attr.volume_level != null) more.push(slider(e.id, "Volume", Math.round(e.attr.volume_level * 100), (n) => call("volume_set", { volume_level: n / 100 })));
     if (f & 2048 && e.attr.source_list?.length) more.push(el("select", { "aria-label": `${nameOf(e)} source`, "data-key": `${e.id}:source`, onchange: (ev) => call("select_source", { source: ev.target.value }) }, e.attr.source_list.map((s) => el("option", { selected: s === e.attr.source }, s))));
   }
-  if (room.id === "_none" && hub.home.allRooms.length) more.push(el("select", { "aria-label": `Put ${nameOf(e)} in a room`, "data-key": `${e.id}:room`, onchange: (ev) => run(() => hub.putInRoom(e.id, ev.target.value), "Moved") }, el("option", {}, "Put in a room"), hub.home.allRooms.map((r) => el("option", { value: r.id }, r.name))));
+  if (!alone && room.id === "_none" && hub.home.allRooms.length) more.push(el("select", { "aria-label": `Put ${nameOf(e)} in a room`, "data-key": `${e.id}:room`, onchange: (ev) => run(() => hub.putInRoom(e.id, ev.target.value), "Moved") }, el("option", {}, "Put in a room"), hub.home.allRooms.map((r) => el("option", { value: r.id }, r.name))));
   const art = d === "media_player" && e.state === "playing" && e.attr.entity_picture;
-  return el("li", { class: on ? "on" : "" }, art && el("img", { class: "art", alt: "", src: art, onerror: (ev) => ev.target.remove() }), el("div", { class: "what" }, el("b", {}, nameOf(e)), say && el("span", {}, say)), main, more);
+  return el("li", { class: on ? "on" : "" }, art && el("img", { class: "art", alt: "", src: art, onerror: (ev) => ev.target.remove() }), alone ? el("div", { class: "what" }, el("b", {}, say || nameOf(e))) : el("button", { type: "button", class: "what", "data-key": `more:${e.id}`, "aria-label": `More about ${nameOf(e)}`, onclick: () => openThing(e.id) }, el("b", {}, nameOf(e)), say && el("span", {}, say)), main, more);
 }
 
 export function roomView(room) {

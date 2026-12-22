@@ -116,6 +116,7 @@ export class HomeAssistant extends Hub {
     ]);
     this.#lists = { areas, devices, entities: shown.entities, google: config.components.includes("google_assistant_sdk") && { say: !services || !!services.notify?.google_assistant_sdk } };
     this.info.components = config.components;
+    this.info.currency = config.currency;
     this.look();
     this.states.clear();
     await Promise.all(Object.keys(this.shared).map((k) => this.#ask({ type: "frontend/subscribe_user_data", key: `hs_${k}` }, ({ value }) => {
@@ -174,7 +175,16 @@ export class HomeAssistant extends Hub {
       const r = await this.call("weather", "get_forecasts", { type: "daily" }, this.home.weather, true).catch(() => null);
       this.forecast = (r?.[this.home.weather]?.forecast || []).slice(0, 5).map((f) => ({ day: f.datetime, high: f.temperature, low: f.templow, sky: f.condition, rain: f.precipitation_probability }));
     }
+    await this.#fetchEnergy();
     this.onChange();
+  }
+  /** What each energy meter used today and this month. */
+  async #fetchEnergy() {
+    const ids = [...this.states.values()].filter((e) => domain(e.id) === "sensor" && e.attr.device_class === "energy" && /^total/.test(e.attr.state_class || "")).map((e) => e.id);
+    if (!ids.length) return;
+    const now = new Date(this.now()), day = new Date(now); day.setHours(0, 0, 0, 0);
+    const r = await this.#ask({ type: "recorder/statistics_during_period", start_time: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(), statistic_ids: ids, period: "hour", types: ["change"], units: { energy: "kWh" } }).catch(() => ({}));
+    for (const [id, l] of Object.entries(r)) this.used.set(id, { today: l.filter((x) => x.start >= +day).reduce((n, x) => n + (x.change || 0), 0), month: l.reduce((n, x) => n + (x.change || 0), 0) });
   }
 
   async api(method, path, body) {
@@ -220,7 +230,7 @@ export class HomeAssistant extends Hub {
     this.onChange();
   }
 
-  /** The door to the internet ("door"), the Alexa and Google Home apps ("apps") and AI apps ("ai"). */
+  /** The link to the internet ("door"), the Alexa and Google Home apps ("apps") and AI apps ("ai"). */
   async setLink(what, choices) { this.info.link = await this.#ask({ type: `home_screen/${what}`, ...choices }); this.onChange(); }
   restartServer() { return this.call("homeassistant", "restart").catch((e) => { if (e.message !== "offline") throw e; }); }
 
@@ -229,6 +239,15 @@ export class HomeAssistant extends Hub {
     const r = await this.#ask({ type: "logbook/get_events", start_time: new Date(Date.now() - hours * 36e5).toISOString() });
     return r.filter((e) => e.entity_id ? ["light", "switch", "fan", "climate", "cover", "lock", "person", "binary_sensor", "automation", "script", "scene", "vacuum", "event"].includes(domain(e.entity_id)) : e.message)
       .map((e) => ({ at: new Date(e.when * 1000), id: e.entity_id, name: this.states.get(e.entity_id)?.attr.friendly_name || e.name || e.entity_id, what: e.message || e.state })).filter((e) => e.what && !["unavailable", "unknown"].includes(e.what)).reverse().slice(0, 40);
+  }
+
+  /** What people switched in the last ten days, leaving out what a routine or scene did. */
+  async switched() {
+    const ids = this.home.rooms.flatMap((r) => r.devices).filter((id) => ["light", "switch", "fan", "climate"].includes(domain(id)) && !this.states.get(id)?.attr.spoken);
+    if (!ids.length) return [];
+    const r = await this.#ask({ type: "logbook/get_events", start_time: new Date(this.now() - 10 * 864e5).toISOString(), entity_ids: ids });
+    return r.filter((e) => e.state && !["unavailable", "unknown"].includes(e.state) && !["automation", "script", "scene"].includes(e.context_domain) && !["automation_triggered", "script_started"].includes(e.context_event_type))
+      .map((e) => ({ id: e.entity_id, on: e.state !== "off", at: new Date(e.when * 1000) }));
   }
 
   /** Hear one sentence with Home Assistant's own speech recognition, for apps and browsers without any. */
@@ -288,6 +307,27 @@ export class HomeAssistant extends Hub {
       if (!device) throw e;
       return this.#ask({ type: "config/device_registry/update", device_id: device, area_id: room });
     }
+  }
+  rename(id, name) { return this.#ask({ type: "config/entity_registry/update", entity_id: id, name }); }
+  /** Whether Home Assistant's own voice and AI apps may use it. */
+  shareWithVoices(id, yes) { return this.#ask({ type: "homeassistant/expose_entity", assistants: ["conversation"], entity_ids: [id], should_expose: yes }); }
+  /** A plug with a lamp in it becomes a light for everything: this screen, Alexa, Google and AI apps. Returns the light's id. */
+  async makeLamp(id) {
+    const room = this.home.rooms.find((r) => r.devices.includes(id));
+    const f = await this.api("POST", "config/config_entries/flow", { handler: "switch_as_x" });
+    const made = await this.api("POST", `config/config_entries/flow/${f.flow_id}`, { entity_id: id, target_domain: "light", invert: false });
+    if (made.type !== "create_entry") throw new Error("Home Assistant didn't accept that plug");
+    const entry = made.result?.entry_id;
+    for (let i = 0; i < 20; i++) {
+      const light = (await this.#ask({ type: "config/entity_registry/list" })).find((e) => e.config_entry_id === entry);
+      if (light) {
+        if (room && room.id !== "_none") await this.putInRoom(light.entity_id, room.id).catch(() => {});
+        await this.#relist();
+        return light.entity_id;
+      }
+      await new Promise((ok) => setTimeout(ok, 250));
+    }
+    return null;
   }
   addItem(list, text) { return this.call("todo", "add_item", { item: text }, list); }
   tickItem(list, item, done) { return this.call("todo", "update_item", { item: item.uid, status: done ? "completed" : "needs_action" }, list); }

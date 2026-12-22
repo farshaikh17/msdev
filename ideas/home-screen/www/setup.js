@@ -70,7 +70,7 @@ export function setupView() {
   };
 
   return [page("Setup",
-    el("div", { class: "pick" }, button("Connections", () => S.go("connect"), { class: "go" }), button("Routines and scenes", () => S.go("routines")), button("Arrange rooms", () => S.go("arrange"))),
+    el("div", { class: "pick" }, button("Connections", () => S.go("connect"), { class: "go" }), button("Ideas", () => S.go("ideas")), button("Routines and scenes", () => S.go("routines")), button("Arrange rooms", () => S.go("arrange"))),
     el("div", { class: "columns" },
       el("section", {}, el("h2", {}, "Your home"),
         el("form", { class: "row", onsubmit: addRoom }, field("roomName", "Add a room", { placeholder: "Bedroom" }), el("button", { "data-key": "addRoom" }, "Add")),

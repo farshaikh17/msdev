@@ -1,12 +1,13 @@
 // Say or type anything. This does each job itself, or passes it to Home Assistant, an AI helper, Alexa or Google.
-import { alarmDone, alarmDue, commandStep, domain, nameOf, routine, sayStep, turnSteps } from "./model.js";
+import { alarmDone, alarmDue, commandStep, domain, nameOf, routine, sayStep, turnSteps, WHEN } from "./model.js";
 import { button, canListen, choose, el, field, hush, listen, me, page, S, speak, stopListening, toast } from "./ui.js";
 import { clockText, spanText, understand } from "./words.js";
 import { addTimer, saveAlarm } from "./today.js";
 import { startMoment } from "./moments.js";
+import { knowsWho } from "./ideas.js";
 
 const TRY = {
-  any: ["Turn off all the lights", "Wake me at 6:30", "What's on today?", "Add milk to the shopping list", "Play some old Hindi songs", "Remind me at 5 pm to call the plumber"],
+  any: ["Turn off all the lights", "Start the vacuum", "Turn on the plug for 20 minutes", "Wake me at 6:30", "What's on today?", "Add milk to the shopping list", "Play some old Hindi songs", "Remind me at 5 pm to call the plumber"],
   speaker: ["What's the weather?", "Play some music", "Stop", "Volume 4"],
   everyone: ["Dinner is ready", "Come here for a minute", "We're leaving in ten minutes"],
 };
@@ -32,12 +33,13 @@ async function askSpeaker(s, text) {
 const NEEDED = { text: "I can't answer that by myself yet. Connect Alexa, Google or an AI helper in Setup, Connections." };
 
 /** Do one job and say how it went. */
-async function perform(j) {
+async function perform(j, outside) {
   const { hub } = S, { shared, home } = hub, r = (text) => ({ text });
   switch (j.do) {
     case "say": return r(j.text);
     case "turn": await hub.turn(j.on, j.ids); return r(j.text);
     case "call": {
+      if (j.guard && outside) return r("Doors can't be unlocked from outside");
       if (j.guard && !(await S.guard())) return r("That needs the PIN");
       await hub.call(j.domain, j.service, j.data, j.ids);
       return r(j.text);
@@ -67,12 +69,13 @@ async function perform(j) {
       return r(gone.length === 1 ? "Alarm cancelled" : `${gone.length} alarms cancelled`);
     }
     case "routine": {
-      const jobs = understand(j.text, hub, { room: me.room }), actions = jobs.flatMap((x) => (x.do === "turn" ? turnSteps(x.on, x.ids, shared.buttons, home.speakers)
+      if (["leave", "arrive"].includes(j.when) && !knowsWho(hub)) return r("I can't tell who's home yet. Connect everyone's phone in Setup, Connections.");
+      const jobs = understand(j.text, hub, { room: me.room, always: true }), actions = jobs.flatMap((x) => (x.do === "turn" ? turnSteps(x.on, x.ids, shared.buttons, home.speakers)
         : x.do === "scene" ? [{ action: `${domain(x.id)}.turn_on`, target: { entity_id: x.id } }]
         : x.do === "call" ? [{ action: `${x.domain}.${x.service}`, target: { entity_id: x.ids }, data: x.data || {} }] : x.do === "climate" ? [{ action: "climate.set_temperature", target: { entity_id: x.ids }, data: { temperature: x.temperature } }] : []));
       if (!actions.length) return r("Set that one up in Routines");
-      await hub.saveRoutine(`hs_${Date.now().toString(36)}`, routine({ when: "time", time: j.time, days: j.days, what: j.text[0].toUpperCase() + j.text.slice(1), actions }));
-      return r(`Saved as a routine: ${j.text}`);
+      await hub.saveRoutine(`hs_${Date.now().toString(36)}`, routine({ when: j.when || "time", time: j.time, days: j.days, what: j.text[0].toUpperCase() + j.text.slice(1), actions }));
+      return r(`Saved as a routine: ${j.text}${j.when ? ` ${WHEN[j.when]}` : ""}`);
     }
     case "add": {
       const list = home.lists.find((id) => /shop|groc/i.test(id)) || home.lists[0];
@@ -110,7 +113,7 @@ async function perform(j) {
 }
 
 /** Handle whatever was said. `aloud` means it was spoken, so the answer is spoken too. */
-export async function handle(text, aloud) {
+export async function handle(text, aloud, outside) {
   if (!(text = text.trim())) return;
   const turn = { you: text, reply: "", by: "" }, { hub } = S;
   said.unshift(turn);
@@ -123,7 +126,7 @@ export async function handle(text, aloud) {
     const room = unclear && hub.home.rooms.find((r) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").replace(/^(the|in the) /, "") === r.name.toLowerCase());
     const jobs = s ? [{ do: "speaker", device: s.device, text }] : to === "everyone" ? [{ do: "everyone", text }] : understand(room ? `${unclear} in the ${room.name}` : text, hub, { room: me.room, now: new Date(hub.now()) });
     unclear = jobs.length === 1 && jobs[0].do === "say" && /^Which /.test(jobs[0].text) ? text : null;
-    for (const j of jobs) results.push(await perform(j));
+    for (const j of jobs) results.push(await perform(j, outside));
   } catch (e) { results.push({ text: e.message === "offline" ? "I'm not connected to your home right now" : `That didn't work: ${e.message}`, failed: true }); }
   results = results.filter(Boolean);
   turn.reply = results.map((r) => r.text).join(". ").replace(/([.?!])\./g, "$1");

@@ -14,6 +14,8 @@ One system for the whole home that lives on an old Android phone. The phone is t
 | **Today** | Alarms, timers, a shared shopping list, notes for everyone, the week's calendar and weather |
 | **House** | Who's home, cameras, rooms, power, low batteries, things not responding, and what happened lately |
 | **Room** | Lights, fans, AC, curtains, locks, plugs, music, vacuums, cameras, and a remote for an Android TV projector |
+| **Ideas** | What each thing you own could do by itself, one switch each: a vacuum that cleans while you're out, a plug that turns itself off, a light that wakes you slowly. It also notices what you do at the same time most days and offers to take over. |
+| **A page for each thing** | What's plugged in, what it costs to run, its ideas, its name and room, and what it did lately |
 | **Routines** | "Weekdays at 06:30, bedroom lights on", and saved scenes. They run in the server, even with every screen off. |
 | **From anywhere** | Claude and other AI apps can control the home, and your things show up in the Google Home and Alexa apps, with no subscription |
 | **Setup** | What's connected and what isn't, a PIN for guests, which speaker does what, and the laptop window |
@@ -57,6 +59,19 @@ Install **[Kiosk Satellite](https://github.com/jxlarrea/kiosk-satellite)** (free
 
 Without it, any browser on the phone works. Press **Talk** and speak.
 
+## Start small
+
+One light, a few plugs and a robot vacuum are enough. Connect them in **Setup, Connections**, then:
+
+1. **Name the plugs.** Tap a room, then the plug's name. Say what's in it: **It's a lamp** makes it one of your lights everywhere, and **It must stay on** protects a fridge or the Wi-Fi router.
+2. **Open Setup, Ideas** and turn on what you like. Each one is a normal Home Assistant automation, so it works with every screen off.
+3. **Say it:** "start the vacuum", "vacuum the bedroom", "turn on the geyser for 20 minutes", "when everyone leaves, start the vacuum", "at sunset turn on the lamp", "how much electricity did we use today?"
+4. **Connect your phones** (Connections, Who's home). Then the home knows when everyone's out, and can send alerts to your phones.
+
+Anything you add later, such as a motion sensor, a door sensor or an infrared remote for the AC, brings its own ideas with it.
+
+Good to know: "vacuum the bedroom" needs a vacuum that shares its rooms with Home Assistant. Costs need a plug that measures power. Habits need about four days to show. Don't rely on "Turns itself off" for safety with a geyser or an iron: after a restart it starts counting again.
+
 ## Connect your home
 
 Everything is in **Setup, Connections**, with the steps for each. In a sensible order:
@@ -69,21 +84,21 @@ Everything is in **Setup, Connections**, with the steps for each. In a sensible 
 
 ## From anywhere, free
 
-Google Home, Alexa and AI apps such as Claude can reach your home through a small door on the internet. It replaces the paid Home Assistant Link.
+Google Home, Alexa and AI apps such as Claude can reach your home through the **home link**, a private address on the internet. It isn't a device and there's nothing to buy. It replaces the paid Home Assistant Link.
 
-**How it works.** The phone keeps a line open to a tiny relay on Cloudflare's free plan. Requests come back down that line, so nothing is opened in your router and you don't need a domain name. The door keeps nothing but a fingerprint of your phone's key.
+**How it works.** The phone keeps a line open to a tiny relay on Cloudflare's free plan. Requests come back down that line, so nothing is opened in your router and you don't need a domain name. The link keeps nothing but a fingerprint of your phone's key.
 
-**What's open.** Only the sign-in page, the AI address, the Google link and the Alexa link. The rest of the home answers "Not here". Whoever comes in signs in with your home's name and password, and ten tries in fifteen minutes is the limit. So choose a long password, and turn on two-step sign-in in your Home Assistant profile under Security.
+**What's open.** Only the sign-in page, the AI address, the Google and Alexa links, and the reports from the Home Assistant app on your own phones. The rest of the home answers "Not here". Whoever comes in signs in with your home's name and password, and ten tries in fifteen minutes is the limit. So choose a long password, and turn on two-step sign-in in your Home Assistant profile under Security.
 
-### 1. Make the door
+### 1. Make the link
 
 On a computer with [Node.js](https://nodejs.org) and a free [Cloudflare](https://dash.cloudflare.com/sign-up) account:
 
 ```bash
-git clone -b claude/modest-franklin-satvh2 https://github.com/farshaikh17/msdev && cd msdev/ideas/home-screen/relay && npm install && npx wrangler deploy --name home-door-$RANDOM$RANDOM
+git clone -b claude/modest-franklin-satvh2 https://github.com/farshaikh17/msdev && cd msdev/ideas/home-screen/relay && npm install && npx wrangler deploy --name home-link-$RANDOM$RANDOM
 ```
 
-It ends with an address such as `https://home-door-12345.your-name.workers.dev`. On the home screen open **Setup, Connections, Your door**, paste it and press **Connect**. The first phone to connect owns the door, so do this straight away.
+It ends with an address such as `https://home-link-12345.your-name.workers.dev`. On the home screen open **Setup, Connections, Home link**, paste it and press **Connect**. The first phone to connect owns the link, so do this straight away.
 
 ### 2. Choose who comes in
 
@@ -95,7 +110,7 @@ Each has its steps and the lines to copy in **Connections**:
 | **Google Home app** | Make a free project with Google and copy in four lines | Free |
 | **Alexa app** | Make a private skill, and run one line in Amazon's CloudShell | Free, but the AWS account asks for a card |
 
-**What AI apps can do:** switch and read the devices your voice assistants may use, and read and add notes, alarms, timers and messages. They can also use Alexa and Google once **Both speakers by voice** is set up. To give them less or more, open Settings, System, AI in Home Assistant.
+**What AI apps can do:** switch and read the devices your voice assistants may use, and read and add notes, alarms, timers and messages. They can also make routines from a sentence, such as "every day at 11 start the vacuum". They can also use Alexa and Google once **Both speakers by voice** is set up. To give them less or more, open Settings, System, AI in Home Assistant.
 
 **Locks, cameras, gates and garage doors** are never sent to the Google Home and Alexa apps, and AI apps don't get locks or cameras unless you allow it in Home Assistant. In **What both apps see** you can leave out anything else, such as a lamp Alexa already has.
 
@@ -117,7 +132,7 @@ If it runs Android, open the same address in its browser and use the remote's ar
 - Browsers stay silent until the screen has been touched once, so tap it after a restart or alarms will ring without sound.
 - Alarms and timers need at least one screen on. An alarm's light and speaker don't. Keep real smoke and gas alarms: this is an extra, not a replacement.
 - The PIN keeps guests and children out of Setup and locks. It won't stop a determined person. To remove a lost screen, delete its login in your Home Assistant profile under Security.
-- The home screen itself works on your home Wi-Fi only. That address isn't encrypted, so never forward it in your router. The door above is the safe way in.
+- The home screen itself works on your home Wi-Fi only. That address isn't encrypted, so never forward it in your router. The home link above is the safe way in.
 - **All off**, Leaving and saved scenes never touch plugs, in case one feeds the fridge or the router.
 - Sign in on every screen with the same account. The plan, alarms, timers and notes are shared through it.
 
@@ -135,7 +150,7 @@ On a Home Assistant box, run it without `sudo` in the Terminal & SSH app and res
 
 `python3 -m http.server -d www`, then open `http://localhost:8000` and choose "Try a sample home".
 
-- `npm test` checks how sentences are understood, how rooms, routines and alarms are worked out, and what the door lets in. It needs Python too.
+- `npm test` checks how sentences are understood, how rooms, routines and alarms are worked out, ideas and habits, and what the home link lets in. It needs Python too.
 - `npm run test:screen` walks through the whole sample home in a browser. It needs Playwright.
 
 | File in `www/` | What it does |
@@ -144,6 +159,7 @@ On a Home Assistant box, run it without `sudo` in the Terminal & SSH app and res
 | `words.js` | Turns a sentence into jobs, and answers questions about the home |
 | `hub.js`, `home-assistant.js`, `sample.js` | The home: what's shared, the real connection, and the made-up one |
 | `app.js` | Drawing, resting, remotes, alarms and the PIN |
+| `ideas.js`, `thing.js` | What each thing could do by itself, habits, and the page for one thing |
 | `talk.js` | Does the jobs, or passes them on |
 | `plan.js`, `room.js`, `today.js`, `moments.js`, `house.js`, `connect.js`, `routines.js`, `setup.js` | One page each |
 | `ui.js`, `style.css` | Shared pieces and the look |
@@ -151,8 +167,8 @@ On a Home Assistant box, run it without `sudo` in the Terminal & SSH app and res
 | Elsewhere | |
 | --- | --- |
 | `phone.sh`, `install.sh` | Put everything on the phone, or on a computer |
-| `server/home_screen/` | The part inside Home Assistant: the line to the door, the Google and Alexa apps, and the tools for AI apps |
-| `relay/` | The free door on Cloudflare |
+| `server/home_screen/` | The part inside Home Assistant: the home link, the Google and Alexa apps, and the tools for AI apps |
+| `relay/` | The home link, on Cloudflare |
 | `alexa/link.sh` | Makes the small relay Amazon asks for |
 
 The typeface is Atkinson Hyperlegible Next (`www/font-license.txt`).

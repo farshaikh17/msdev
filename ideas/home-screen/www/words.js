@@ -9,7 +9,7 @@ const WEEK = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const COLOURS = { red: [255, 60, 40], orange: [255, 140, 30], yellow: [255, 210, 60], green: [70, 220, 90], blue: [60, 110, 255], purple: [170, 80, 255], pink: [255, 100, 170] };
 const WHITES = { warm: 2700, "warm white": 2700, neutral: 4000, white: 4000, cool: 6500, "cool white": 6500, daylight: 6500 };
 const LINKS = { youtube: "https://www.youtube.com/", netflix: "https://www.netflix.com/browse", "prime video": "https://www.primevideo.com/", hotstar: "https://www.hotstar.com/", spotify: "https://open.spotify.com/", maps: "https://www.google.com/maps" };
-const PAGES = { "shopping list": "today", calendar: "today", timers: "today", alarms: "today", today: "today", cameras: "house", house: "house", activity: "house", routines: "routines", scenes: "routines", setup: "setup", settings: "setup", connections: "connect", "floor plan": "plan", plan: "plan", home: "plan" };
+const PAGES = { "shopping list": "today", calendar: "today", timers: "today", alarms: "today", today: "today", cameras: "house", house: "house", ideas: "ideas", suggestions: "ideas", activity: "house", routines: "routines", scenes: "routines", setup: "setup", settings: "setup", connections: "connect", "floor plan": "plan", plan: "plan", home: "plan" };
 // Everyday Hindi in English or Hindi letters, for switching things on and off.
 const HINDI = [[/लाइट|लाईट|बत्ती|\bbatti\b/g, "light"], [/पंखा|पंखे|\bpank?ha\b|\bpankhe\b/g, "fan"], [/एसी|ए सी/g, "ac"], [/पर्दे|परदे|पर्दा|\bparde?\b|\bparda\b/g, "curtains"], [/बेडरूम/g, "bedroom"], [/किचन|रसोई|\brasoi\b/g, "kitchen"], [/हॉल/g, "hall"], [/बाथरूम/g, "bathroom"], [/सब कुछ|सभी|सारी|सारे|\bsab kuch\b|\bsaare?\b|\bsaari\b/g, "all"], [/टीवी/g, "tv"], [/गीजर|गीज़र/g, "geyser"]];
 
@@ -122,7 +122,8 @@ export function leaving(hub, now = new Date()) {
   const day = hub.forecast[0], next = hub.events.find((e) => !e.allDay && new Date(e.start) > now && new Date(e.start) - now < 12 * 36e5);
   return {
     on: ids.filter((e) => isOn(e) && ["light", "fan", "climate"].includes(domain(e.id))),
-    plugs: ids.filter((e) => isOn(e) && plugs.has(domain(e.id))),
+    plugs: ids.filter((e) => isOn(e) && plugs.has(domain(e.id)) && !hub.shared.prefs.keep?.includes(e.id)),
+    vacuums: ids.filter((e) => domain(e.id) === "vacuum" && ["docked", "idle"].includes(e.state)),
     open: alerts(hub.states).filter((a) => !a.urgent && /open$|unlocked$|jammed$/.test(a.text)).map((a) => a.text),
     locks: ids.filter((e) => domain(e.id) === "lock" && e.state !== "locked" && e.state !== "unavailable"),
     rain: day && (day.rain >= 40 || /rain|pour|lightning/.test(day.sky)) ? (day.rain ? `${day.rain}% chance of rain today` : "Rain today") : null,
@@ -154,7 +155,7 @@ export function brief(hub, now = new Date()) {
 }
 
 /** Answers this screen already knows. */
-function answer(t, hub, here, now) {
+function answer(t, hub, here, now, raw) {
   if (/^(whats|what is|tell me) (the )?time|^what time is it/.test(t)) return `It's ${clockText(now)}`;
   if (/^(whats|what is) (the |todays )?(date|day)|^what day is it/.test(t)) return `It's ${now.toLocaleDateString("en", { weekday: "long", day: "numeric", month: "long" })}`;
   if (/^(brief me|give me (a|my) (brief|briefing|summary)|whats my day like|how does my day look|good morning brief)/.test(t)) return brief(hub, now);
@@ -162,6 +163,11 @@ function answer(t, hub, here, now) {
   if (/^(whats|what is|what do i have|do i have (anything|something)|anything) (on )?(planned|my calendar|the calendar|on)?.*\b(calendar|schedule|agenda|planned|today|tomorrow)\b/.test(t)) return plans(hub, /tomorrow/.test(t), now);
   if (/(whats|what is|read|show).*(shopping|grocery) list|what (do we|should i) (need|buy)/.test(t)) { const l = toBuy(hub); return l.length ? `On the shopping list: ${list(l)}` : "The shopping list is empty"; }
   if (/^(who is|whos|is (anyone|anybody|someone)) (at )?home/.test(t)) { const p = people(hub), h = p.filter((x) => x.home).map((x) => x.name); return !p.length ? "I can't tell who's home yet. Connect everyone's phone in Setup, Connections." : h.length ? `${list(h)} ${h.length === 1 ? "is" : "are"} home` : "Nobody's home"; }
+  if (/\b(electricity|power|energy|units)\b/.test(t) && /^(how much|whats|what is|how many)/.test(t)) {
+    const sum = (k) => [...hub.used.values()].reduce((n, u) => n + u[k], 0), watts = [...hub.states.values()].filter((e) => domain(e.id) === "sensor" && e.attr.device_class === "power" && Number(e.state) > 0).reduce((n, e) => n + Number(e.state) * (/^kw$/i.test(e.attr.unit_of_measurement) ? 1000 : 1), 0), k = /month/.test(t) ? "month" : "today", p = hub.shared.prefs.price;
+    if (hub.used.size && !/\bnow\b/.test(raw || "")) return `${sum(k).toFixed(1)} units ${k === "month" ? "this month" : "today"}${p ? `, about ${Math.round(sum(k) * p)} ${hub.info.currency === "INR" || !hub.info.currency ? "rupees" : hub.info.currency}` : ""}${watts ? `. Right now ${Math.round(watts)} watts` : ""}`;
+    return watts ? `${Math.round(watts)} watts right now` : "Nothing here measures electricity yet. A plug that measures power would.";
+  }
   if (/(how long|how much time).*(timer|left)|timer.*left/.test(t)) return hub.shared.timers.length ? list(hub.shared.timers.map((x) => `${spanText(Math.max(0, (x.end - +now) / 60000))} left on ${x.label}`)) : "No timers are running";
   if (/^(what|when|is|are|do|which).*\balarms?\b/.test(t)) { const a = nextAlarm(hub.shared.alarms, now); return a ? `Your next alarm is at ${clockText(a.at)}${ID(a.at) === ID(now) ? " today" : ID(a.at) === ID(new Date(+now + 864e5)) ? " tomorrow" : ` on ${a.at.toLocaleDateString("en", { weekday: "long" })}`}` : "No alarms are set"; }
   if (/^(what|whats|which|is|are|did i leave).*\b(still on|left on|leave anything on|leave .*on|anything on|things are on|devices are on|lights are on|any lights on|lights on|everything off)\b/.test(t) || t === "whats on") { const l = leaving(hub, now).on.filter((e) => !/light/.test(t) || domain(e.id) === "light"); return l.length ? `On now: ${list(l.map((e) => placed(hub, e)))}` : /light/.test(t) ? "No lights are on" : "Everything is off"; }
@@ -184,7 +190,7 @@ function answer(t, hub, here, now) {
 }
 
 /** One job from one sentence, or null. */
-function one(raw, hub, here, now) {
+function one(raw, hub, here, now, always) {
   const t = clean(raw), s = hub.home.speakers, out = (o) => o, say = (text) => ({ do: "say", text });
   if (!t) return null;
   let m;
@@ -234,6 +240,22 @@ function one(raw, hub, here, now) {
   const scene = hub.home.scenes.find((id) => words(nameOf(hub.states.get(id))) === words(t.replace(/^(start|activate|run|turn on|switch on|set|do|begin) (the )?/, "").replace(/ (scene|mode)$/, "")));
   if (/^(good ?night|im going to (bed|sleep)|bed ?time|time for bed)$/.test(t)) return { do: "moment", which: "night", scene };
   if (scene) return { do: "scene", id: scene };
+  // the robot vacuum
+  const robots = [...hub.states.values()].filter((e) => domain(e.id) === "vacuum" && e.state !== "unavailable");
+  if (robots.length) {
+    const v = robots.find((e) => t.includes(words(nameOf(e)))) || robots[0], bot = "(?:robot(?: vacuum)?(?: cleaner)?|vacuum(?: cleaner)?|cleaner|cleaning|hoover|roomba)", call = (service, text, data) => ({ do: "call", domain: "vacuum", service, ids: [v.id], ...(data ? { data } : {}), text });
+    const its = t.replace(words(nameOf(v)), "vacuum");
+    if (new RegExp(`^(?:where is|wheres|find|locate) (?:the |my )?${bot}$`).test(its)) return v.attr.supported_features & 512 ? call("locate", "Listen for it") : say(`${nameOf(v)} is ${v.state.replace(/_/g, " ")}`);
+    if (new RegExp(`^(?:send|bring|take|call) (?:the |my )?${bot} (?:back|home|to (?:the |its )?(?:dock|base|charger))|^(?:dock|charge) (?:the |my )?${bot}$|^${bot} (?:go )?(?:home|back)$`).test(its)) return call("return_to_base", `${nameOf(v)} is going home`);
+    if (new RegExp(`^(?:stop|pause|turn off|switch off) (?:the |my )?${bot}$|^(?:turn|switch) (?:the |my )?${bot} off$`).test(its)) return v.attr.supported_features & 4 ? call("pause", `${nameOf(v)} is paused`) : call("return_to_base", `${nameOf(v)} is going home`);
+    if (new RegExp(`^(?:is|whats|what is|hows|how is) (?:the |my )?${bot}`).test(its)) return say(`${nameOf(v)} is ${v.state.replace(/_/g, " ")}`);
+    const start = new RegExp(`^(?:start|run|begin|turn on|switch on|resume) (?:the |my )?${bot}$|^(?:turn|switch) (?:the |my )?${bot} on$`).test(its) || /^(?:vacuum|clean|sweep|hoover|mop)(?: up)?(?: (?:the |my )?(?:house|home|floors?|everywhere|everything|place|flat))?$/.test(t) || /^(?:safai|saaf) (?:karo|kar do|shuru karo)$|^jhad(?:u|oo) (?:lagao|laga do|maro)$|सफाई|झाड़ू/.test(t);
+    if (start) return call("start", `${nameOf(v)} is cleaning`);
+    if ((m = t.match(/^(?:vacuum|clean|sweep|hoover|mop) (?:up )?(?:the |my )?(.+?)(?: floor)?$/))) {
+      const r = hub.home.allRooms.find((x) => [words(x.name), words(x.name).replace(/ room$/, "")].includes(m[1]));
+      if (r) return v.attr.supported_features & 16384 ? call("clean_area", `Cleaning ${r.name.toLowerCase()}`, { cleaning_area_id: [r.id] }) : say(`${nameOf(v)} can't pick rooms from here. Say "start the vacuum" to clean everywhere.`);
+    }
+  }
   // switching
   if ((m = t.match(/^(?:turn|switch|put|shut|power) (on|off)(?: (.+))?$/)) || (m = t.match(/^(?:turn|switch|put|shut|power) (.+) (on|off)$/)) || (m = t.match(/^(?:start) (?:the )?(.*(?:fan|ac|light)s?)$/) && [0, "on", t.replace(/^start /, "")])) {
     const [on, what] = /^(on|off)$/.test(m[1]) && !(m[2] === "on" || m[2] === "off") ? [m[1] === "on", m[2]] : [m[2] === "on", m[1]];
@@ -242,7 +264,7 @@ function one(raw, hub, here, now) {
     const sets = what.split(/\s*,\s*|\s+and\s+/).map((w) => find(w, hub, here, ["light", "switch", "fan", "climate", "media_player"]));
     const ask = sets.find((x) => typeof x === "string"); if (ask) return say(ask);
     if (sets.some((x) => !x.length)) return null;
-    const l = [...new Set(sets.flat())], change = l.filter((e) => isOn(e) !== on || e.attr.spoken);
+    const l = [...new Set(sets.flat())], change = l.filter((e) => always || isOn(e) !== on || e.attr.spoken);
     return !change.length ? say(`${l.length === 1 ? `${nameOf(l[0])} is` : "They're"} already ${on ? "on" : "off"}`) : { do: "turn", on, ids: change.map((e) => e.id), text: `${called(change)} ${on ? "on" : "off"}` };
   }
   if ((m = t.match(/^(open|close|shut|raise|lower) (.+)$/)) && /curtain|blind|shade|shutter/.test(m[2])) {
@@ -291,23 +313,36 @@ function one(raw, hub, here, now) {
     if (PAGES[m[1]]) return { do: "go", to: PAGES[m[1]] };
   }
   if (/^(play|put on|shuffle)\b/.test(t) || /^(volume|turn (it |the volume )?(up|down)|louder|quieter|turn the volume)/.test(t)) return { do: "play", text: t };
-  const known = answer(t, hub, here, now);
+  const known = answer(t, hub, here, now, raw.toLowerCase());
   return known ? say(known) : null;
 }
 
-const VERB = "(?:turn|switch|set|play|pause|stop|open|close|lock|unlock|dim|brighten|make|start|add|put|tell|ask|remind|wake|announce|show|cancel|shut)";
+const VERB = "(?:turn|switch|set|play|pause|stop|vacuum|clean|send|open|close|lock|unlock|dim|brighten|make|start|add|put|tell|ask|remind|wake|announce|show|cancel|shut)";
 
 /** Everything asked for in one go: "turn off the lights and play some jazz" is two jobs. */
-export function understand(text, hub, { room, now = new Date() } = {}) {
+export function understand(text, hub, { room, now = new Date(), always = false } = {}) {
   const t = text.trim().replace(/\s+/g, " ");
   if (!t) return [];
   const low = clean(t);
+  // By itself: "when everyone leaves, start the vacuum", "at sunset turn on the lamp"
+  const cue = [["leave", "(?:when|whenever|once|after|if) (?:every ?(?:one|body)|we(?: all)?|i|nobody|no one)(?: has| have| am| are|s|re|m)? ?(?:leaves?|left|goes? out|gone|is home|is out|out|not home)(?: the)?(?: house| home)?"], ["arrive", "(?:when|whenever|once|if) (?:some ?(?:one|body)|any ?(?:one|body)|we|i) (?:comes? (?:back )?home|comes? back|gets? (?:back )?home|gets? back|arrives?(?: home)?|return(?:s)?(?: home)?)"], ["sunset", "(?:every day )?(?:at|when|after) (?:the )?(?:sun ?sets?|sun goes down|it gets dark)(?: every day)?"], ["sunrise", "(?:every day )?(?:at|when|after) (?:the )?(?:sun ?rises?|sun comes up)(?: every day)?"]]
+    .map(([when, re]) => [when, low.match(new RegExp(`^${re},? (?:then )?(.+)$`)) || low.match(new RegExp(`^(.+?),? ${re}$`))]).find(([, m]) => m);
+  if (cue) {
+    const jobs = understand(cue[1][1], hub, { room, now, always: true });
+    if (jobs.length && jobs.every((j) => ["turn", "call", "climate", "scene"].includes(j.do) && !j.guard)) return [{ do: "routine", when: cue[0], days: [...WEEK], text: cue[1][1] }];
+  }
+  // For a while: "turn on the geyser for 20 minutes"
+  const spell = low.match(new RegExp(`^((?:turn|switch|put) on|start) (.+?) for ${SPAN}$`));
+  if (spell && !/\b(timer|alarm)\b/.test(low)) {
+    const [on] = understand(`turn on ${spell[2]}`, hub, { room, now, always: true });
+    if (on?.do === "turn") return [on, { do: "later", at: +now + minutes(low.match(new RegExp(`for ${SPAN}$`))[0]) * 6e4, text: `turn off ${spell[2]}` }];
+  }
   // Later: "turn off the fan in 20 minutes", "at 11 pm turn off the lights", "every day at 7 turn on the geyser"
-  if (/\b(turn|switch|open|close|lock|start|good ?night|dim|set)\b/.test(low) && !/^(set|start).*\b(timer|alarm)\b|^(remind|wake|tell|ask|add|play|announce|leave|note|alexa|google)\b/.test(low)) {
+  if (/\b(turn|switch|open|close|lock|start|good ?night|dim|set|vacuum|clean)\b/.test(low) && !/^(set|start).*\b(timer|alarm)\b|^(remind|wake|tell|ask|add|play|announce|leave|note|alexa|google)\b/.test(low)) {
     const wait = low.match(new RegExp(`\\b(?:in|after) ${SPAN}$`)) || low.match(new RegExp(`^(?:in|after) ${SPAN},? `)), at = !wait && /\bat\b|\b\d ?(am|pm)\b/.test(low) ? moment(low, now) : null;
     if (wait || (at && !/^at \d+$/.test(low))) {
       const rest = low.replace(wait ? wait[0] : at.said, " ").replace(/\b(every ?day|daily|(on |every )?weekdays?|(on |every )?weekends?|tomorrow|tonight|(in the |every )(morning|evening|night|afternoon)|(on|every) (mon|tues|wednes|thurs|fri|satur|sun)days?)\b/g, " ").replace(/\s+/g, " ").replace(/^[, ]+|[, ]+$/g, "");
-      const jobs = rest && rest !== low ? understand(rest, hub, { room, now }) : [];
+      const jobs = rest && rest !== low ? understand(rest, hub, { room, now, always: true }) : [];
       // Already in the state asked for is fine: later it may not be.
       const real = jobs.length && jobs.every((j) => ["turn", "call", "climate", "scene", "moment"].includes(j.do) || (j.do === "say" && /already/.test(j.text)));
       const days = at ? daysIn(low) : [];
@@ -317,8 +352,8 @@ export function understand(text, hub, { room, now = new Date() } = {}) {
   // Words for a person or a speaker stay whole.
   const whole = /^(please )?(tell|ask|announce|broadcast|remind|leave|write|note|add|buy|we need|let every|hey|ok|okay|alexa|google)\b/i.test(t);
   const parts = whole ? [t] : t.split(new RegExp(`(?:,? and then |,? then |,? and also |,? and |, )(?=(?:please )?${VERB}\\b)`, "i"));
-  if (parts.length > 1) return parts.flatMap((p) => understand(p, hub, { room, now }));
-  return [one(t, hub, room, now) || { do: "else", text: t }];
+  if (parts.length > 1) return parts.flatMap((p) => understand(p, hub, { room, now, always }));
+  return [one(t, hub, room, now, always) || { do: "else", text: t }];
 }
 
 /** Things listed one per line, such as "Bedroom: ceiling light, fan, AC". */

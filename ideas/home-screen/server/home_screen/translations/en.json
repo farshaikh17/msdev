@@ -1,0 +1,12 @@
+{
+  "services": {
+    "notice": {
+      "name": "Tell everyone",
+      "description": "Shows a message on every home screen and on phones with the Home Assistant app.",
+      "fields": {
+        "text": { "name": "Message", "description": "What to say." },
+        "keep": { "name": "Keep as a note", "description": "Also leave it as a note until someone marks it done." }
+      }
+    }
+  }
+}

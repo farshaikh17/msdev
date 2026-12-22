@@ -1,6 +1,7 @@
 """Tools for AI apps such as Claude: this screen's notes, alarms, timers, messages and speaker-only devices."""
 
 from datetime import timedelta
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -8,7 +9,7 @@ import probatio as vol
 
 from homeassistant.components.frontend.storage import async_user_store
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr, llm
+from homeassistant.helpers import device_registry as dr, entity_registry as er, llm
 from homeassistant.util import dt as dt_util
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -77,6 +78,20 @@ class Tool(llm.Tool):
 def milliseconds() -> int:
     """Now, the way the screens count."""
     return int(dt_util.utcnow().timestamp() * 1000)
+
+
+async def notice(hass: HomeAssistant, text: str, keep: bool) -> None:
+    """Tell people something: on everyone's screens, and on phones with the Home Assistant app. `keep` also leaves a note."""
+    for user in await hass.auth.async_get_users():
+        if user.system_generated or not user.is_active:
+            continue
+        shared = Shared(await async_user_store(hass, user.id))
+        await shared.save("message", {"id": uuid4().hex, "text": text, "from": "", "by": "home", "at": milliseconds()})
+        if keep:
+            await shared.save("notes", [{"id": uuid4().hex, "text": text, "from": "", "at": milliseconds()}, *shared.get("notes")][:20])
+    phones = [e.entity_id for e in er.async_get(hass).entities.values() if e.domain == "notify" and e.platform == "mobile_app" and not e.disabled_by]
+    if phones:
+        await hass.services.async_call("notify", "send_message", {"entity_id": phones, "message": text, "title": "Home"}, blocking=False)
 
 
 class Look(Tool):
@@ -225,6 +240,27 @@ class SwitchSpoken(Tool):
         return {"done": f"Asked the speaker: {words}"}
 
 
+class Ask(Tool):
+    """Hand the screen a sentence."""
+
+    name, title = "ask_home_screen", "Ask the home screen in words"
+    description = (
+        "Give the home screen a sentence to carry out, as if someone at home had typed it. Use it for what the other tools can't do: saving routines "
+        "('every day at 7 turn on the geyser', 'when everyone leaves start the vacuum', 'at sunset turn on the lamp'), 'turn on the plug for 20 minutes', "
+        "the shopping list ('add milk to the shopping list'), scenes by name, and asking Alexa or Google ('ask Alexa to play jazz'). "
+        "A screen that's open at home does it within half a minute. The answer isn't returned, so check with other tools."
+    )
+    annotations = llm.ToolAnnotations(destructive=False)
+    fields = {vol.Required("sentence"): vol.All(str, vol.Length(min=2, max=300))}
+
+    async def do(self, hass, shared, args, ctx):  # noqa: D102
+        if re.search(r"\b(un)?lock|\bgate|garage|\bdisarm|\bpin\b|\bkhol", args["sentence"], re.IGNORECASE):
+            raise ValueError("Locks, gates and garage doors can't be changed from outside")
+        timer = {"id": uuid4().hex, "label": args["sentence"], "end": milliseconds(), "by": "ai", "text": args["sentence"]}
+        await shared.save("timers", sorted([*shared.get("timers"), timer], key=lambda t: t["end"]))
+        return {"done": "Handed to the home screen"}
+
+
 async def drop(shared: Shared, key: str, item: str, check=lambda _: True, why: str = "") -> dict[str, Any]:
     """Take one thing out of a list."""
     gone = next((x for x in shared.get(key) if x["id"] == item), None)
@@ -236,4 +272,4 @@ async def drop(shared: Shared, key: str, item: str, check=lambda _: True, why: s
     return gone
 
 
-TOOLS = [Look, AddNote, RemoveNote, SetAlarm, CancelAlarm, StartTimer, StopTimer, ShowMessage, SwitchSpoken]
+TOOLS = [Look, AddNote, RemoveNote, SetAlarm, CancelAlarm, StartTimer, StopTimer, ShowMessage, SwitchSpoken, Ask]

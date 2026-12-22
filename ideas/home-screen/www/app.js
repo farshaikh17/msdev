@@ -12,9 +12,10 @@ import { houseView } from "./house.js";
 import { connectView } from "./connect.js";
 import { routinesView } from "./routines.js";
 import { setupView } from "./setup.js";
+import { ideasView, thingView } from "./thing.js";
 
 const app = document.getElementById("app"), over = document.getElementById("over");
-const PAGES = { plan: planView, arrange: arrangeView, today: todayView, talk: talkView, moment: momentView, house: houseView, connect: connectView, routines: routinesView, setup: setupView };
+const PAGES = { plan: planView, arrange: arrangeView, today: todayView, talk: talkView, moment: momentView, house: houseView, connect: connectView, routines: routinesView, setup: setupView, ideas: ideasView, thing: thingView };
 
 // ---------- drawing ----------
 
@@ -60,8 +61,10 @@ let queued = false;
 const drawSoon = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; if (dragging) { waiting = true; alarms(); } else S.draw(typing()); }); } };
 S.soon = drawSoon;
 
+/** Where Back leads. */
+const back = () => (S.view === "arrange" ? "setup" : (S.view === "thing" && S.from) || "plan");
 S.go = function go(to) {
-  if (["setup", "routines", "connect", "arrange"].includes(to) && !trusted()) return S.guard().then((ok) => ok && go(to));
+  if (["setup", "routines", "connect", "arrange", "ideas", "thing"].includes(to) && !trusted()) return S.guard().then((ok) => ok && go(to));
   const from = S.view;
   S.view = to;
   S.draw();
@@ -167,19 +170,21 @@ function wake(ev) {
 // ---------- alarms: timers, messages, the doorbell and danger ----------
 
 const seen = new Set(), spokenFor = new Set(), doing = new Set();
+// Screens wait different times, so only one of them picks up what another left, or what an AI app asked for.
+const myTurn = Math.random() * 6000;
 /** Things asked for later are done by the screen that was asked, or by any other if that one is gone. */
 async function doLater(t) {
   if (doing.has(t.id)) return;
   doing.add(t.id);
   await S.hub.save("timers", S.hub.shared.timers.filter((x) => x.id !== t.id)).catch(() => {});
-  if (S.hub.now() - t.end < 10 * 60_000) handle(t.text);
+  if (S.hub.now() - t.end < 10 * 60_000) handle(t.text, false, t.by === "ai");
 }
 let bell = null, showing = "", ringing;
 function alarms() {
   const { hub } = S, now = hub.now(), past = hub.shared.timers.filter((t) => t.end <= now), due = past.filter((t) => !t.text), m = hub.shared.message;
   const danger = alerts(hub.states).filter((a) => a.urgent);
   for (const s of seen) if (s.startsWith("danger:") && !danger.some((a) => `danger:${a.text}` === s)) seen.delete(s); // so it can warn again
-  if (hub.online) for (const t of past) if (t.text && (t.by === me.id || now - t.end > 15_000)) doLater(t);
+  if (hub.online) for (const t of past) if (t.text && (t.by === me.id || now - t.end > (t.by === "ai" ? 1000 : 15_000) + myTurn)) doLater(t);
   const clockNow = new Date(now), awake = hub.shared.alarms.filter((a) => alarmDue(a, clockNow));
   const list = [
     ...danger.map((a) => ({ key: `danger:${a.text}`, title: a.text, note: "Check it now.", urgent: true, loud: true })),
@@ -230,7 +235,7 @@ addEventListener("keydown", (ev) => {
   if (dialog && ev.key === "Escape") return;
   if (["Escape", "GoBack", "BrowserBack"].includes(ev.key)) {
     if (!over.hidden) { ev.preventDefault(); return over.querySelector("button")?.click(); }
-    if (S.hub && S.view !== "plan") { ev.preventDefault(); return S.go(S.view === "arrange" ? "setup" : "plan"); }
+    if (S.hub && S.view !== "plan") { ev.preventDefault(); return S.go(back()); }
   }
   if (!ev.key.startsWith("Arrow")) return;
   const across = ["ArrowLeft", "ArrowRight"].includes(ev.key);
@@ -247,7 +252,7 @@ addEventListener("keydown", (ev) => {
 // The phone's own Back goes back a page here instead of leaving.
 history.replaceState("home", "");
 history.pushState("page", "");
-addEventListener("popstate", () => { history.pushState("page", ""); if (!over.hidden) over.querySelector("button")?.click(); else if (S.hub && S.view !== "plan") S.go(S.view === "arrange" ? "setup" : "plan"); });
+addEventListener("popstate", () => { history.pushState("page", ""); if (!over.hidden) over.querySelector("button")?.click(); else if (S.hub && S.view !== "plan") S.go(back()); });
 
 // ---------- the clock ----------
 

@@ -1,12 +1,12 @@
 #!/bin/bash
 # Makes the small free relay that Amazon insists on between Alexa and your home. Run it in AWS CloudShell:
-#   bash link.sh <skill ID> <your door's address>
+#   bash link.sh <skill ID> <your home link's address>
 # Running it again updates it.
 set -euo pipefail
 stop() { echo "$*" >&2; exit 1; }
 skill=${1:-}; door=${2:-}; door=${door%/}
 [[ $skill =~ ^amzn1\.ask\.skill\.[0-9a-f-]+$ ]] || stop "First give the skill ID. It starts with amzn1.ask.skill."
-[[ $door =~ ^https://[a-z0-9.-]+$ ]] || stop "Then give your door's address, like https://home-door.example.workers.dev"
+[[ $door =~ ^https://[a-z0-9.-]+$ ]] || stop "Then give your home link's address, like https://home-link.example.workers.dev"
 # Skills in English (India) and English (UK) must live in Ireland.
 export AWS_REGION=eu-west-1 AWS_DEFAULT_REGION=eu-west-1 AWS_PAGER=""
 name=home-screen-alexa

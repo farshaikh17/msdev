@@ -29,11 +29,11 @@ const list = () => {
     ["Your day", [
       ["Weather", null, home.weather ? "on" : entry("met"), "Uses the home's location.", "met"],
       ["Google Calendar", "The week on every screen", entry("google"), "Uses the same Google project as the Google speaker.", "google"],
-      ["Who's home", "People's phones say when they come and go", [...hub.states.values()].some((e) => e.id.startsWith("person.") && !["unknown", "unavailable"].includes(e.state)) ? "on" : "off", "Install the Home Assistant app on each person's own phone, sign in and allow location. It also gives them home screen widgets.", null],
+      ["Who's home", "People's phones say when they come and go", [...hub.states.values()].some((e) => e.id.startsWith("person.") && !["unknown", "unavailable"].includes(e.state)) ? "on" : "off", null, "phones"],
       ["Photos when resting", null, "ask", "Put pictures in the photos folder in Home Assistant's media, then turn it on in Setup.", "page:/media-browser"],
     ]],
     ["From anywhere, free", [
-      ["Your door", "One safe address on the internet that Google, Alexa and AI apps use to reach this home", !link ? "off" : open ? "on" : link.address ? "bad" : "off", null, "door"],
+      ["Home link", "A free, private address on the internet, so Google, Alexa, AI apps and your phones can reach this home. No device to buy.", !link ? "off" : open ? "on" : link.address ? "bad" : "off", null, "door"],
       ["Claude and other AI apps", "They can see and control your home, and use these screens", open && link.ai ? "on" : "off", null, "ai"],
       ["Google Home app", "Everything here shows up there as smart devices", !link?.google ? "off" : open && link.google_on !== false ? "on" : "bad", null, "google"],
       ["Alexa app", "Everything here shows up there as smart devices", !link?.alexa ? "off" : open ? "on" : "bad", null, "alexa"],
@@ -48,15 +48,15 @@ let open = null;
 const steps = (...l) => el("ol", {}, l.map((x) => el("li", {}, x)));
 const web = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
 const GUIDE = "https://github.com/farshaikh17/msdev/blob/claude/modest-franklin-satvh2/ideas/home-screen/README.md#from-anywhere-free";
-const TROUBLE = { taken: "This door belongs to another home. Make a new one.", "wrong address": "There's no door at this address.", "no answer": "The door isn't answering. Check the internet connection.", connecting: "Connecting" };
+const TROUBLE = { taken: "This link belongs to another home. Make a new one.", "wrong address": "There's no home link at this address.", "no answer": "The link isn't answering. Check the internet connection.", connecting: "Connecting" };
 
 /** The parts of the free link. Each returns what to show under its name. */
 const LINK = {
   door(l) {
     const save = async (address) => { if (await run(() => S.hub.setLink("door", { address }))) for (const wait of [1500, 4000]) setTimeout(() => S.hub.look?.(), wait); };
     return [el("p", {}, "The phone calls out to it, so nothing is opened in your router. Only sign-in and these links work there, never the whole home. It runs on Cloudflare's free plan."),
-      l.address ? [copyLine("Door's address", l.address), l.door !== "connected" && el("p", {}, TROUBLE[l.door] || ""), button("Close the door", () => save(""), { class: "quiet", "data-key": "closeDoor" })]
-        : [el("p", {}, web(GUIDE, "The guide"), " shows how to make one."), el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); save(S.draft.doorAt); } }, field("doorAt", "Door's address", { placeholder: "https://home-door.example.workers.dev", required: true, inputmode: "url", autocapitalize: "off" }), el("button", { "data-key": "openDoor" }, "Connect"))]];
+      l.address ? [copyLine("Link's address", l.address), l.door !== "connected" && el("p", {}, TROUBLE[l.door] || ""), button("Turn the link off", () => save(""), { class: "quiet", "data-key": "closeDoor" })]
+        : [el("p", {}, web(GUIDE, "The guide"), " shows how to make one."), el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); save(S.draft.doorAt); } }, field("doorAt", "Link's address", { placeholder: "https://home-link.example.workers.dev", required: true, inputmode: "url", autocapitalize: "off" }), el("button", { "data-key": "openDoor" }, "Connect"))]];
   },
   ai(l) {
     if (l.door !== "connected") return LINK.first();
@@ -90,7 +90,13 @@ const LINK = {
     return [el("p", {}, "If the Alexa app already has a lamp from its own brand, turn it off here. Locks, cameras, gates and garage doors are never shared."),
       el("ul", { class: "lines" }, all.map((e) => { const on = !l.hidden.includes(e.id); return el("li", {}, el("span", {}, nameOf(e)), toggle(`seen:${e.id}`, `Share ${nameOf(e)}`, on, () => run(() => hub.setLink("apps", { hidden: on ? [...l.hidden, e.id] : l.hidden.filter((x) => x !== e.id) })))); }))];
   },
-  first: () => [el("p", {}, "Set up your door first."), button("Your door", () => { open = "Your door"; S.draw(); }, { "data-key": "toDoor" })],
+  phones(l) {
+    return [el("p", {}, "This lets the home notice when everyone leaves and when someone comes back, and lets it send alerts to your phones."),
+      steps("Install the Home Assistant app on each person's own phone.", ["While on the home Wi-Fi, open it, type in this home's address and sign in: ", el("b", {}, location.origin.replace("localhost", "the phone's address").replace("127.0.0.1", "the phone's address"))], "Allow location all the time, and notifications.",
+        l.address ? "In the app's settings, open Companion app, then your server. Add your Wi-Fi's name and this home's address as the internal connection. Then change the main Home Assistant URL to the home link below. That's how your phone reports in when you're out." : "Set up the home link below, then come back here for the last step."),
+      l.address && copyLine("Home link", l.address), el("p", {}, "The app itself opens only at home. From outside it just reports whether you're there.")];
+  },
+  first: () => [el("p", {}, "Set up the home link first."), button("Home link", () => { open = "Home link"; S.draw(); }, { "data-key": "toDoor" })],
 };
 export function connectView() {
   const { hub } = S;

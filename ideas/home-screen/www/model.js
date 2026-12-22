@@ -102,6 +102,8 @@ export function buildHome({ areas, devices, entities, states, google, buttons = 
     lists: ids.filter((id) => domain(id) === "todo" && shown(id)),
     calendars: ids.filter((id) => domain(id) === "calendar" && shown(id)),
     weather: ids.find((id) => domain(id) === "weather") || null,
+    // A plug's power meter or a vacuum's battery: another part of the same device.
+    sibling: (id, kind) => { const di = listed.get(id)?.di; return di ? entities.find((e) => e.di === di && domain(e.ei) === "sensor" && states.get(e.ei)?.attr.device_class === kind && !["unavailable", "unknown", ""].includes(states.get(e.ei).state))?.ei : undefined; },
     cameraOf: (id) => { const di = listed.get(id)?.di; return di ? entities.find((e) => e.di === di && domain(e.ei) === "camera")?.ei : undefined; },
   };
 }
@@ -216,12 +218,13 @@ export function daysText(days) {
 }
 
 /** The Home Assistant automation for "on these days, at this time, do this". */
+export const WHEN = { sunset: "at sunset", sunrise: "at sunrise", leave: "when everyone leaves", arrive: "when someone comes home" };
 export function routine({ when, time, days, what, actions }) {
-  const at = when === "time" ? `at ${time}` : `at ${when}`;
+  const at = when === "time" ? `at ${time}` : WHEN[when];
   return {
     alias: `${daysText(days)} ${at}: ${what}`,
     description: "Made on the home screen",
-    triggers: [when === "time" ? { trigger: "time", at: `${time}:00` } : { trigger: "sun", event: when }],
+    triggers: [when === "time" ? { trigger: "time", at: `${time}:00` } : when === "leave" ? { trigger: "numeric_state", entity_id: "zone.home", below: 1, for: { minutes: 5 } } : when === "arrive" ? { trigger: "numeric_state", entity_id: "zone.home", above: 0 } : { trigger: "sun", event: when }],
     conditions: days.length === 7 ? [] : [{ condition: "time", weekday: DAYS.filter((d) => days.includes(d)) }],
     actions,
     mode: "single",

@@ -1,5 +1,5 @@
 {
-  "name": "home-door",
+  "name": "home-link",
   "private": true,
   "type": "module",
   "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },

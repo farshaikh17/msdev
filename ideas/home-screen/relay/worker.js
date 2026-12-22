@@ -1,4 +1,4 @@
-// The home's front door on the internet. The phone keeps a line open to here, and Google, Alexa and AI apps
+// The home link: the home's address on the internet. The phone keeps a line open to here, and Google, Alexa and AI apps
 // come in through it. Nothing is kept here except a fingerprint of the phone's key. Sign-in is done by the phone.
 import { DurableObject } from "cloudflare:workers";
 
@@ -11,6 +11,7 @@ const OPEN = [
   /^\/api\/mcp(\/[\w-]+)?$/,
   /^\/api\/google_assistant$/,
   /^\/api\/alexa\/smart_home$/,
+  /^\/api\/webhook\/[0-9a-f]{64}$/, // the Home Assistant app on people's phones, saying where they are
 ];
 const BIGGEST = 1024 * 1024;
 const plain = (text, status) => new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
@@ -18,7 +19,7 @@ const plain = (text, status) => new Response(text, { status, headers: { "content
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/") return plain("This is a home's door. There's nothing to see here.", 200);
+    if (pathname === "/") return plain("This is a home's private link. There's nothing to see here.", 200);
     if (pathname !== "/line" && !OPEN.some((r) => r.test(pathname))) return plain("Not here", 404);
     return env.DOOR.getByName("home").fetch(request);
   },
@@ -35,13 +36,13 @@ export class Door extends DurableObject {
     return new URL(request.url).pathname === "/line" ? this.#line(request) : this.#pass(request);
   }
 
-  /** The phone connects. The first key ever used owns this door, and no other works after it. */
+  /** The phone connects. The first key ever used owns this link, and no other works after it. */
   async #line(request) {
     if (request.headers.get("upgrade") !== "websocket") return plain("Not here", 404);
     const key = request.headers.get("authorization")?.replace(/^Bearer /, "") || "";
     if (key.length < 32) return plain("No key", 401);
     const mine = await fingerprint(key), owner = await this.ctx.storage.get("owner");
-    if (owner && owner !== mine) return plain("This door belongs to another home", 403);
+    if (owner && owner !== mine) return plain("This link belongs to another home", 403);
     if (!owner) await this.ctx.storage.put("owner", mine);
     for (const old of this.ctx.getWebSockets()) old.close(4000, "replaced");
     const [client, server] = Object.values(new WebSocketPair());

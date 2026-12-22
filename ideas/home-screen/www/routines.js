@@ -2,6 +2,7 @@
 import { commandStep, DAY_NAMES, domain, nameOf, routine, sayStep, snapshot, turnSteps } from "./model.js";
 import { button, choose, el, field, page, run, S, toggle } from "./ui.js";
 import { runScene } from "./plan.js";
+import { knowsWho } from "./ideas.js";
 
 const ALL = Object.keys(DAY_NAMES);
 let when = "time", days = [...ALL];
@@ -16,6 +17,7 @@ function whatOptions() {
   for (const id of scenes) add(id, nameOf(hub.states.get(id)), () => [{ action: `${domain(id)}.turn_on`, target: { entity_id: id } }]);
   for (const r of rooms) {
     const lights = idsOf([r], ["light"]);
+    for (const id of idsOf([r], ["vacuum"])) { const n = nameOf(hub.states.get(id)); add(`clean:${id}`, `${n}: clean`, () => [{ action: "vacuum.start", target: { entity_id: id } }]); add(`dock:${id}`, `${n}: go home`, () => [{ action: "vacuum.return_to_base", target: { entity_id: id } }]); }
     if (lights.length) { add(`on:${r.id}`, `${r.name} lights on`, turn(true, lights)); add(`off:${r.id}`, `${r.name} lights off`, turn(false, lights)); }
     for (const id of idsOf([r], ["fan", "climate", "switch"])) for (const on of [true, false]) add(`${on}:${id}`, `${r.name} ${nameOf(hub.states.get(id))} ${on ? "on" : "off"}`, turn(on, [id]));
   }
@@ -47,10 +49,11 @@ export function routinesView() {
   const mine = hub.home.scenes.filter((id) => id.startsWith("script."));
 
   return [page("Routines",
+    button("Ideas for your home", () => S.go("ideas"), { "data-key": "ideas" }),
     el("ul", { class: "lines wide" }, hub.home.routines.map((id) => { const e = hub.states.get(id), on = e.state === "on"; return el("li", {}, el("span", {}, nameOf(e)), button("Delete", () => run(() => hub.removeRoutine(e.attr.id), "Routine deleted"), { class: "quiet", "data-key": `del:${id}`, "aria-label": `Delete ${nameOf(e)}` }), toggle(`${id}:on`, nameOf(e), on, () => run(() => hub.call("automation", on ? "turn_off" : "turn_on", {}, id)))); })),
     el("div", { class: "columns" },
       el("section", {}, el("h2", {}, "New routine"), el("form", { onsubmit: save },
-        choose("When", [["time", "At a time"], ["sunset", "At sunset"], ["sunrise", "At sunrise"]], when, (v) => { when = v; S.draw(); }),
+        choose("When", [["time", "At a time"], ["sunset", "At sunset"], ["sunrise", "At sunrise"], ...(knowsWho(hub) ? [["leave", "When everyone leaves"], ["arrive", "When someone comes home"]] : [])], when, (v) => { when = v; S.draw(); }),
         when === "time" && field("at", "Time", { type: "time", value: "22:00", required: true }),
         el("div", { class: "pick days", role: "group", "aria-label": "Days" }, ALL.map((d) => button(DAY_NAMES[d], () => { days = days.includes(d) ? days.filter((x) => x !== d) : [...days, d]; S.draw(); }, { "aria-pressed": String(days.includes(d)) }))),
         field("what", "Do this", {}, options.map((o) => [o.key, o.text])),

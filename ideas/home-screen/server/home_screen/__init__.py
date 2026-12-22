@@ -1,4 +1,4 @@
-"""What the home screen needs from the server: a door to the internet, the Alexa and Google Home apps, and tools for AI apps."""
+"""What the home screen needs from the server: a link to the internet, the Alexa and Google Home apps, and tools for AI apps."""
 
 import logging
 import re
@@ -10,13 +10,13 @@ import probatio as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv, entity_registry as er, llm
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.setup import async_setup_component
 
-from .ai import HomeScreenTools
+from .ai import HomeScreenTools, notice
 from .door import Door
 
 DOMAIN = "home_screen"
@@ -37,6 +37,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     llm.async_register_api(hass, HomeScreenTools(hass))
     for command in (ws_status, ws_door, ws_apps, ws_ai):
         websocket_api.async_register_command(hass, command)
+
+    async def on_notice(call: ServiceCall) -> None:
+        await notice(hass, call.data["text"], call.data["keep"])
+
+    hass.services.async_register(DOMAIN, "notice", on_notice, vol.Schema({vol.Required("text"): cv.string, vol.Optional("keep", default=False): cv.boolean}))
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, home.stop)
     return True
 
@@ -144,7 +149,7 @@ async def ws_door(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     if address and "://" not in address:
         address = f"https://{address}"
     if address and not re.fullmatch(r"https://[a-z0-9-]+(\.[a-z0-9-]+)+|http://(localhost|127\.0\.0\.1):\d+", address):
-        connection.send_error(msg["id"], "bad_address", "that isn't a web address like https://home-door.example.workers.dev")
+        connection.send_error(msg["id"], "bad_address", "that isn't a web address like https://home-link.example.workers.dev")
         return
     await hass.data[DOMAIN].set_door(address)
     connection.send_result(msg["id"], hass.data[DOMAIN].status())

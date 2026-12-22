@@ -51,6 +51,7 @@ export function momentView() {
   const body = {
     leave: () => [
       el("div", { class: "pick" }, l.on.length > 0 && button("Turn it all off", () => run(async () => { await runChosen(chosen("leave")); await hub.turn(false, l.on.map((e) => e.id)); }, "All off. Have a good time."), { class: "go", "data-key": "leaveAll" }), lock),
+      l.vacuums.length > 0 && el("div", { class: "pick" }, l.vacuums.map((e) => button(`Clean while we're out`, () => run(() => hub.call("vacuum", "start", {}, e.id), `${nameOf(e)} has started`), { "data-key": `clean:${e.id}`, "aria-label": `${nameOf(e)}: clean while we're out` }))),
       l.on.length ? el("ul", { class: "lines wide" }, l.on.map(thing)) : el("p", {}, "Lights, fans and AC are all off."),
       l.plugs.length > 0 && [el("h3", {}, "Plugs still on"), el("ul", { class: "lines wide" }, l.plugs.map(thing))]],
     back: () => [el("p", { class: "reply" }, brief(hub, now)), el("div", { class: "pick" }, button("Welcome home", () => run(welcome, "Welcome home"), { class: "go", "data-key": "welcomeHome" }))],

@@ -83,7 +83,7 @@ export const copyLine = (label, text) => el("div", { class: "copy" }, el("label"
   button("Copy", async (ev) => { ev.target.parentNode.querySelector("input").select(); try { await navigator.clipboard.writeText(text); } catch { document.execCommand("copy"); } toast("Copied"); }, { "data-key": `copy:${label}`, "aria-label": `Copy the ${label.toLowerCase()}` }));
 
 export const page = (title, ...kids) => el("div", { class: "page" },
-  el("header", {}, button("Back", () => S.go("plan"), { class: "back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && button("Talk", () => S.talk(), { class: "talk", "data-key": "go:talk" })), kids);
+  el("header", {}, button("Back", () => S.go((S.view === "thing" && S.from) || "plan"), { class: "back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && button("Talk", () => S.talk(), { class: "talk", "data-key": "go:talk" })), kids);
 
 export const time = (d = new Date(), short) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(short ? {} : { hour12: true }) }).replace(short ? /^$/ : /\s?[ap]\.?m\.?/i, "");
 export const date = () => new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });

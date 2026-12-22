@@ -1,0 +1,11 @@
+notice:
+  fields:
+    text:
+      required: true
+      example: The robot vacuum needs help
+      selector:
+        text:
+    keep:
+      default: false
+      selector:
+        boolean:

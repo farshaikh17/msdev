@@ -1,9 +1,9 @@
 // What a real home and the sample home have in common: things shared by every screen, and speakers.
-import { domain, turnSteps } from "./model.js";
+import { domain, nameOf, turnSteps } from "./model.js";
 
 export class Hub {
   states = new Map();
-  home = { rooms: [], allRooms: [], speakers: [], scenes: [], routines: [], lists: [], calendars: [], weather: null, cameraOf: () => undefined };
+  home = { rooms: [], allRooms: [], speakers: [], scenes: [], routines: [], lists: [], calendars: [], weather: null, cameraOf: () => undefined, sibling: () => undefined };
   online = false;
   /** Shared by all screens: the floor plan, speaker-only devices, timers, the last message, alarms, notes and choices. */
   shared = { plan: null, buttons: [], timers: [], message: null, alarms: [], notes: [], prefs: {} };
@@ -12,6 +12,7 @@ export class Hub {
   info = { components: [], entries: [], agents: [], ears: null, mouth: null, link: null };
   events = [];
   forecast = [];
+  used = new Map(); // an energy meter's id to { today, month }, in units (kWh)
   skew = 0; // how far this screen's clock is from Home Assistant's
 
   constructor({ onChange, onSignedOut, onDoorbell }) { Object.assign(this, { onChange, onSignedOut, onDoorbell }); }
@@ -37,7 +38,8 @@ export class Hub {
   }
 
   async turn(on, ids) {
-    const buttons = this.shared.buttons;
+    const buttons = this.shared.buttons, stays = !on && ids.find((id) => this.shared.prefs.keep?.includes(id));
+    if (stays) throw new Error(`${nameOf(this.states.get(stays))} is marked to stay on. You can change that on its own page`);
     const mine = buttons.filter((b) => ids.includes(b.id));
     const lost = mine.find((b) => !this.speaker(b.speaker));
     if (lost) throw new Error(`the speaker that controls ${lost.name} isn't connected`);

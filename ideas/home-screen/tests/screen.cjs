@@ -84,12 +84,30 @@ server.listen(0, async () => {
     await btn(p, "House").click(); await p.getByText("940 W").waitFor(); await fits(p, "House"); await shot(p, "house"); await btn(p, "Connections").click();
     await p.locator('[data-key="open:AI helper"]').click(); await fits(p, "Connections"); await shot(p, "connect");
     for (const n of ["Google Home app", "Alexa app", "What both apps see", "Claude and other AI apps"]) { await p.locator(`[data-key="open:${n}"]`).click(); await fits(p, n); await p.locator(`[data-key="open:${n}"]`).scrollIntoViewIfNeeded(); }
-    assert.equal(await p.locator("[data-key='text:MCP address']").inputValue(), "https://home-door.example.workers.dev/api/mcp");
+    assert.equal(await p.locator("[data-key='text:MCP address']").inputValue(), "https://home-link.example.workers.dev/api/mcp");
     await p.locator('[data-key="open:Claude and other AI apps"]').evaluate((e) => e.scrollIntoView()); await shot(p, "ai");
     await btn(p, "Stop letting AI apps in").click(); await btn(p, "Let AI apps in").click();
     await p.locator('[data-key="open:Alexa app"]').click(); await p.getByRole("switch", { name: "Let the Alexa app in" }).click(); await p.locator("li.on", { hasText: "Alexa app" }).waitFor();
-    await p.locator('[data-key="open:Your door"]').click(); await btn(p, "Close the door").click(); await p.locator("#doorAt").fill("home-door.example.workers.dev"); await btn(p, "Connect").click(); await p.locator("li.on", { hasText: "Your door" }).waitFor();
+    await p.locator('[data-key="open:Home link"]').click(); await btn(p, "Turn the link off").click(); await p.locator("#doorAt").fill("home-link.example.workers.dev"); await btn(p, "Connect").click(); await p.locator("li.on", { hasText: "Home link" }).waitFor();
     await btn(p, "Back").click();
+  },
+  async "ideas and one thing's page"() {
+    const p = await open(915, 412);
+    await btn(p, "Setup").click(); await btn(p, "Ideas").click();
+    await p.getByText("You usually turn on Floor lamp around 7:10 pm").waitFor(); await fits(p, "Ideas"); await shot(p, "ideas");
+    await btn(p, "Yes, do it").click(); await until(() => p.getByText("You usually turn on").count(), 0, "a habit that was taken over is no longer asked about");
+    await p.locator('[data-key="ideas:vacuum.robot"]').click(); await fits(p, "The vacuum's ideas"); await p.locator('[data-key="ideas:vacuum.robot"]').evaluate((e) => e.scrollIntoView()); await shot(p, "ideas-vacuum");
+    await p.getByRole("switch", { name: "Robot vacuum: Cleans by itself" }).click(); await until(() => p.locator('[data-key="ideas:vacuum.robot"] em').innerText(), "1 on", "an idea turned on");
+    await btn(p, "Make your own routine").click(); await p.getByText("Robot vacuum: Cleans by itself").waitFor(); await p.getByText("Every day at 19:10: Floor lamp on").waitFor();
+    await btn(p, "Back").click(); await p.locator('[data-key="room:living"]').click(); await btn(p, "Clean").click(); await p.locator("[data-key='vacuum.robot:clean']", { hasText: "Pause" }).waitFor(); await btn(p, "More about Robot vacuum").click();
+    await fits(p, "The vacuum's page"); await shot(p, "vacuum"); await btn(p, "Clean bedroom").click(); await btn(p, "Back").click(); await btn(p, "More about Robot vacuum").waitFor(); await btn(p, "Back").click();
+    // a plug: a lamp in it, and one that must stay on
+    await p.locator('[data-key="room:bath"]').click(); await btn(p, "More about Geyser").click(); await p.getByText("Today 1.4 units, about ₹11").waitFor(); await fits(p, "A plug's page"); await shot(p, "plug");
+    await p.getByRole("switch", { name: "It must stay on" }).click(); await until(() => p.getByText("Turns itself off").count(), 0, "a plug that stays on has no ideas for turning off");
+    await p.getByRole("switch", { name: "Geyser", exact: true }).click(); await until(() => p.getByRole("switch", { name: "Geyser", exact: true }).getAttribute("aria-checked"), "true", "the plug is on"); await p.getByRole("switch", { name: "Geyser", exact: true }).click(); await p.getByText("marked to stay on").waitFor();
+    await btn(p, "Back").click(); await btn(p, "Back").click(); await p.locator('[data-key="room:kitchen"]').click(); await btn(p, "More about Kettle").click(); await btn(p, "Make it a light").click(); await p.getByText("On at sunset").waitFor();
+    await p.locator("[data-key^='name:']").fill("Reading lamp"); await btn(p, "Rename").click(); await p.getByRole("heading", { name: "Reading lamp" }).waitFor();
+    await btn(p, "Back").click(); await btn(p, "Back").click(); await btn(p, "Leaving").click(); await btn(p, "Turn it all off").waitFor();
   },
   async "routines, setup and the PIN"() {
     const p = await open(915, 412);

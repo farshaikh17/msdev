@@ -77,6 +77,13 @@ h1 { font-size: 1.8em; font-weight: 650; line-height: 1.1; }
 .devices.one { grid-template-columns: minmax(0, 1fr); }
 .devices li { display: flex; flex-wrap: wrap; align-items: center; gap: .5em .6em; padding: .8em 0; border-top: 2px solid #b9cbff55; }
 .what { flex: 1 1 7em; display: grid; }
+button.what { background: none; border: 0; padding: 0; min-height: 0; text-align: left; justify-items: start; justify-content: start; }
+.what .needs { font-style: italic; }
+.ideas .row { flex: 1 1 100%; justify-content: start; }
+.ideas .row .field { flex: 0 1 auto; }
+.clock-in { width: 9.5em; }
+.thing-view .columns { margin-top: var(--gap); }
+.joins .ideas { list-style: none; padding: 0 0 1em 2em; }
 .what b { font-weight: 650; font-size: 1.1em; line-height: 1.25; }
 .what span { color: var(--soft); }
 .on .what span { color: var(--lamp); }

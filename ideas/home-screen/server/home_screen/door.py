@@ -1,4 +1,4 @@
-"""The line from this home to its door on the internet. The home calls out, so nothing is opened in the router."""
+"""The home link: a line from this home to its address on the internet. The home calls out, so nothing is opened in the router."""
 
 import asyncio
 import base64
@@ -21,7 +21,7 @@ OPEN = re.compile(
     r"|/\.well-known/oauth-(authorization-server|protected-resource)(/[\w./-]*)?"
     r"|/(frontend_latest|frontend_es5|static)/[\w./-]+"
     r"|/(manifest\.json|service_worker\.js|sw-modern\.js|sw-legacy\.js)"
-    r"|/api/mcp(/[\w-]+)?|/api/google_assistant|/api/alexa/smart_home"
+    r"|/api/mcp(/[\w-]+)?|/api/google_assistant|/api/alexa/smart_home|/api/webhook/[0-9a-f]{64}"
 )
 SKIP = {"content-length", "content-encoding", "transfer-encoding", "connection", "server", "date", "keep-alive"}
 TRIES, WITHIN = 10, 15 * 60  # wrong or right, this many sign-ins from outside in this many seconds
@@ -99,6 +99,8 @@ class Door:
         bare = path.partition("?")[0]
         if not OPEN.fullmatch(bare) or ".." in bare or "%" in bare:
             raise Refused(404, "Not here")
+        if bare.startswith("/api/webhook/"):
+            self._check_phone(bare.rpartition("/")[2])
         headers = {k.lower(): v for k, v in request["headers"].items()}
         body = base64.b64decode(request["body"])
         self._check_sign_in(method, bare, body)
@@ -136,8 +138,13 @@ class Door:
             raise Refused(429, "Too many tries. Wait fifteen minutes.")
         self._tries.append(now)
 
+    def _check_phone(self, webhook: str) -> None:
+        """Only the Home Assistant app on people's phones. Requests from here look local, so other webhooks stay shut."""
+        if not any(e.data.get("webhook_id") == webhook for e in self.hass.config_entries.async_loaded_entries("mobile_app")):
+            raise Refused(404, "Not here")
+
     def _check_token(self, token: str) -> None:
-        """People who may only sign in at home can't use the door."""
+        """People who may only sign in at home can't use the link."""
         login = self.hass.auth.async_validate_access_token(token)
         if login and login.user.local_only:
             raise Refused(403, "This account only works at home")
