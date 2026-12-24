@@ -232,6 +232,8 @@ export class HomeAssistant extends Hub {
 
   /** The link to the internet ("door"), the Alexa and Google Home apps ("apps") and AI apps ("ai"). */
   async setLink(what, choices) { this.info.link = await this.#ask({ type: `home_screen/${what}`, ...choices }); this.onChange(); }
+  /** Look for a new version of this app now. */
+  update() { return this.#ask({ type: "home_screen/update" }); }
   restartServer() { return this.call("homeassistant", "restart").catch((e) => { if (e.message !== "offline") throw e; }); }
 
   /** What happened in the last hours, newest first. */
@@ -298,6 +300,8 @@ export class HomeAssistant extends Hub {
   removeRoutine(id) { return this.api("DELETE", `config/automation/config/${id}`); }
   saveScene(id, config) { return this.api("POST", `config/script/config/${id}`, config); }
   removeScene(id) { return this.api("DELETE", `config/script/config/${id}`); }
+  /** One step of adding a brand: without an id it starts, with one it answers the last question. */
+  flow(handler, id, answers = {}) { return this.api("POST", `config/config_entries/flow${id ? `/${id}` : ""}`, id ? answers : { handler }); }
   addRoom(name) { return this.#ask({ type: "config/area_registry/create", name }); }
   /** Newer versions of Home Assistant put the whole device in the room, not one part of it. */
   async putInRoom(id, room) {

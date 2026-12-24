@@ -5,6 +5,7 @@ import { clockText, spanText, understand } from "./words.js";
 import { addTimer, saveAlarm } from "./today.js";
 import { startMoment } from "./moments.js";
 import { knowsWho } from "./ideas.js";
+import { icon } from "./icons.js";
 
 const TRY = {
   any: ["Turn off all the lights", "Start the vacuum", "Turn on the plug for 20 minutes", "Wake me at 6:30", "What's on today?", "Add milk to the shopping list", "Play some old Hindi songs", "Remind me at 5 pm to call the plumber"],
@@ -162,7 +163,7 @@ export function talkView() {
   const send = (text) => { S.draft.words = ""; handle(text); };
   return [page("Talk",
     el("form", { class: "ask", onsubmit: (ev) => { ev.preventDefault(); if (S.draft.words.trim()) send(S.draft.words); } },
-      canListen() && el("button", { type: "button", class: `mic${hearing ? " on" : ""}`, "data-key": "mic", "aria-label": hearing ? "Stop listening" : "Speak", onclick: hearAndDo }, el("i")),
+      canListen() && el("button", { type: "button", class: `mic${hearing ? " on" : ""}`, "data-key": "mic", "aria-label": hearing ? "Stop listening" : "Speak", onclick: hearAndDo }, icon("mic")),
       hearing ? el("p", { class: "hearing", "data-hearing": "", role: "status" }, hearing)
         : field("words", { any: "Ask for anything", everyone: "Shown on every screen and said on every speaker", speaker: `What should ${s?.name} hear?` }[kind], { placeholder: { any: "Turn on the bedroom fan and play some jazz", everyone: "Dinner is ready", speaker: "Turn off the TV" }[kind], class: "large", enterkeyhint: "send" }),
       hearing ? button("Type instead", () => { stopListening(); setTimeout(() => document.getElementById("words")?.focus(), 50); }) : el("button", { class: "go", "data-key": "send" }, kind === "everyone" ? "Tell" : "Ask")),

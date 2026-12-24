@@ -13,7 +13,7 @@ A space for trying out product ideas with Claude Code.
 
 | Idea | Status |
 |---|---|
-| [Home screen](ideas/home-screen/): talk to your whole home from one screen by the door, plus a laptop window, a projector, and Claude or any AI app. The phone is the server too. | Built and tested here, with ideas and habits for plugs, lights and a robot vacuum; ready to install on the phone |
+| [Home screen](ideas/home-screen/): an always-on clock by the door that opens into your whole home, on every phone and laptop too. Replaces the Smart Life app, updates itself, and Claude can reach it. The phone is the server. | Version 4, with a new look, built and tested here; ready to install on the phone |
 
 ## Moved out
 

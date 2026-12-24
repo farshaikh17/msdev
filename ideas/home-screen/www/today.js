@@ -1,6 +1,8 @@
 // Alarms, timers, notes, the shopping list, the calendar and the week's weather.
 import { alarmRoutine, DAY_NAMES, daysText, left, nameOf, sayStep, turnSteps } from "./model.js";
-import { button, choose, el, field, me, page, run, S, sky, time, toggle } from "./ui.js";
+import { icon } from "./icons.js";
+import { button, choose, el, field, me, run, S, sky, time, toggle } from "./ui.js";
+import { SKIES } from "./home.js";
 import { spanText } from "./words.js";
 
 export async function addTimer(minutes, label) {
@@ -95,7 +97,7 @@ function calendar() {
 function forecast() {
   const f = S.hub.forecast;
   if (!f.length) return null;
-  return el("div", { class: "forecast" }, f.map((x, i) => el("div", {}, el("b", {}, i ? new Date(x.day).toLocaleDateString([], { weekday: "short" }) : "Today"), el("span", { class: "high" }, `${Math.round(x.high)}°`), el("span", {}, [sky(x.sky), x.low != null && `low ${Math.round(x.low)}°`, x.rain >= 20 && `${x.rain}% rain`].filter(Boolean).join(", ")))));
+  return el("div", { class: "forecast" }, f.map((x, i) => el("div", {}, el("b", {}, i ? new Date(x.day).toLocaleDateString([], { weekday: "short" }) : "Today"), icon(SKIES[x.sky] || "cloud"), el("span", { class: "high" }, `${Math.round(x.high)}°`), el("span", {}, [sky(x.sky), x.low != null && `low ${Math.round(x.low)}°`, x.rain >= 20 && `${x.rain}% rain`].filter(Boolean).join(", ")))));
 }
 
-export const todayView = () => [page("Today", forecast(), el("div", { class: "columns" }, el("div", {}, timers(), list(), notes()), el("div", {}, calendar(), alarmList())), button("Routines", () => S.go("routines"), { class: "quiet" }))];
+export const todayLeaf = () => el("div", { class: "page" }, forecast(), el("div", { class: "columns" }, el("div", {}, timers(), list(), notes()), el("div", {}, calendar(), alarmList())), button("Routines", () => S.go("routines"), { class: "link" }));

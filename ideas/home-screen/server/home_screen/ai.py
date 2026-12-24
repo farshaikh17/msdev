@@ -8,6 +8,7 @@ from uuid import uuid4
 import probatio as vol
 
 from homeassistant.components.frontend.storage import async_user_store
+from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er, llm
 from homeassistant.util import dt as dt_util
@@ -272,4 +273,42 @@ async def drop(shared: Shared, key: str, item: str, check=lambda _: True, why: s
     return gone
 
 
-TOOLS = [Look, AddNote, RemoveNote, SetAlarm, CancelAlarm, StartTimer, StopTimer, ShowMessage, SwitchSpoken, Ask]
+class Check(Tool):
+    """Find out what's wrong."""
+
+    name, title = "check_home_screen", "Check how the home screen is doing"
+    description = "For fixing problems: the version, the connections that don't work, devices that don't respond, and the latest errors."
+    annotations = llm.ToolAnnotations(read_only=True, destructive=False, idempotent=True, open_world=False)
+
+    async def do(self, hass, shared, args, ctx):  # noqa: D102
+        home = hass.data[ID]
+        await hass.async_add_executor_job(home.read_notes)
+        status = home.status()
+        errors = hass.data["system_log"].records.to_list()[:12] if "system_log" in hass.data else []
+        # Long strings of letters and numbers may be keys, so they're left out.
+        clean = lambda text: re.sub(r"[\w.~+/=-]{28,}", "...", str(text))[:240]  # noqa: E731
+        return {
+            "release": status["release"], "gets_updates_by_itself": status["updates"], "waiting_for_restart": status["restart"],
+            "home_assistant": HA_VERSION, "home_link": status["door"], "open_on_other_phones": status["app"],
+            "connections_not_working": [{"name": e.domain, "state": e.state.value, "reason": clean(e.reason or "")} for e in hass.config_entries.async_entries() if not e.disabled_by and e.state.value not in ("loaded", "not_loaded")],
+            "not_responding": [s.name for s in hass.states.async_all() if s.state == "unavailable"][:40],
+            "errors": [{"from": e["name"], "level": e["level"], "said": clean(e["message"][0] if e["message"] else ""), "times": e["count"]} for e in errors],
+        }
+
+
+class Update(Tool):
+    """Fetch a new version."""
+
+    name, title = "update_home_screen", "Get the newest version now"
+    description = "Ask the phone that runs the home to look for a new version of the home screen now. It normally looks every five minutes. Screens reload by themselves."
+
+    async def do(self, hass, shared, args, ctx):  # noqa: D102
+        home = hass.data[ID]
+        await hass.async_add_executor_job(home.read_notes)
+        if not home.status()["updates"]:
+            raise ValueError("The updater isn't running here")
+        await hass.async_add_executor_job(home.wanted.touch)
+        return {"done": "Looking. Check again in a minute."}
+
+
+TOOLS = [Check, Update, Look, AddNote, RemoveNote, SetAlarm, CancelAlarm, StartTimer, StopTimer, ShowMessage, SwitchSpoken, Ask]

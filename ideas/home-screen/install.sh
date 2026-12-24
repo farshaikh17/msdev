@@ -38,7 +38,11 @@ version="v$(cd "$from" && find . -type f ! -name version.txt | LC_ALL=C sort | x
 mkdir -p "$to/$version"
 cp "$from"/* "$to/$version/"
 cp "$from/index.html" "$to/index.html"
+for f in app.json icon-180.png icon-192.png icon-512.png; do cp "$from/$f" "$to/$f"; done
+cp "$from/../release.txt" "$to/release.txt"
 old=$(cat "$to/version.txt" 2>/dev/null || true)
+[ "$old" = "$version" ] && old=$(cat "$to/previous.txt" 2>/dev/null || true)
+[ -z "$old" ] || printf '%s\n' "$old" > "$to/previous.txt"
 printf '%s\n' "$version" > "$to/version.txt.new" && mv "$to/version.txt.new" "$to/version.txt"
 # Keep the last version for screens still showing it, and remove older ones.
 for d in "$to"/v[0-9]*; do case "$(basename "$d")" in "$version"|"$old") ;; *) rm -rf "$d" ;; esac; done
@@ -58,6 +62,9 @@ elif [ "$docker" ]; then
   [ -f "$config/automations.yaml" ] || echo '[]' > "$config/automations.yaml"
   touch "$config/scripts.yaml" "$config/scenes.yaml"
 fi
+
+# The server restarts by itself early in the morning when this file is here, or when someone presses Restart now.
+[ -z "$restart" ] || touch "$config/.home_screen_restart"
 
 if [ "$docker" ]; then
   mkdir -p "$config/../media/photos"

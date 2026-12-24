@@ -1,17 +1,24 @@
 // Small helpers every page uses, and what this one screen remembers.
 
+import { icon } from "./icons.js";
+import { hear } from "./morph.js";
+
 const SAVED = "home-screen-settings";
 const load = () => { try { return JSON.parse(localStorage.getItem(SAVED)) || {}; } catch { return {}; } };
 
+/** The screen on the wall runs in our own Android app, or on the phone that is the server. It rests and shows the clock; people's own phones and laptops don't. */
+export const shell = window.HomeShell || null;
+export const wall = !!shell || ["localhost", "127.0.0.1"].includes(location.hostname) || document.body.dataset.home === "sample";
+
 /** Settings of this screen only. */
-export const me = { id: Math.random().toString(36).slice(2, 8), name: "", big: false, restAfter: 1, room: "", lang: "", talkBack: true, handsFree: false, photos: false, nightFrom: 22, nightTo: 6, sayTimers: true, ...load() };
+export const me = { id: Math.random().toString(36).slice(2, 8), name: "", big: false, restAfter: wall ? 1 : 0, face: "glow", room: "", lang: "", talkBack: true, handsFree: false, photos: false, nightFrom: 22, nightTo: 6, sayTimers: true, ...load() };
 export function remember(change) {
   Object.assign(me, change);
   try { localStorage.setItem(SAVED, JSON.stringify(me)); } catch { /* private browsing: it lasts until closed */ }
 }
 
 /** What the screen is showing. `draw`, `soon` and `go` are filled in by app.js. */
-export const S = { hub: null, view: "plan", resting: false, draft: {}, draw() {}, soon() {}, go() {}, talk() {}, guard: async () => true };
+export const S = { hub: null, view: "home", trail: [], resting: false, draft: {}, draw() {}, soon() {}, go() {}, back() {}, talk() {}, guard: async () => true };
 
 /** A small window, on a laptop: everything the phone has, in a narrow column. Remembered through signing in. */
 const asked = new URLSearchParams(location.search).has("small") || location.hash === "#small";
@@ -23,7 +30,7 @@ export function el(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
-    if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    if (k.startsWith("on")) { (n._on ||= {})[k.slice(2)] = v; n.addEventListener(k.slice(2), hear); }
     else if (k === "style") for (const [p, x] of Object.entries(v)) n.style.setProperty(p, x);
     else n.setAttribute(k, v === true ? "" : v);
   }
@@ -54,6 +61,9 @@ export async function run(work, done) {
 
 export const button = (text, act, props = {}) => el("button", { type: "button", "data-key": text, onclick: act, ...props }, text);
 
+/** A round button that is only a picture, with its words for people who can't see it. */
+export const round = (name, label, act, props = {}) => el("button", { type: "button", class: "round", "data-key": label, "aria-label": label, onclick: act, ...props }, icon(name));
+
 /** A row of choices where one is picked. */
 export const choose = (label, options, picked, pick) =>
   el("div", { class: "pick", role: "group", "aria-label": label }, options.map(([v, text]) =>
@@ -83,7 +93,7 @@ export const copyLine = (label, text) => el("div", { class: "copy" }, el("label"
   button("Copy", async (ev) => { ev.target.parentNode.querySelector("input").select(); try { await navigator.clipboard.writeText(text); } catch { document.execCommand("copy"); } toast("Copied"); }, { "data-key": `copy:${label}`, "aria-label": `Copy the ${label.toLowerCase()}` }));
 
 export const page = (title, ...kids) => el("div", { class: "page" },
-  el("header", {}, button("Back", () => S.go((S.view === "thing" && S.from) || "plan"), { class: "back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && button("Talk", () => S.talk(), { class: "talk", "data-key": "go:talk" })), kids);
+  el("header", {}, round("back", "Back", () => S.back(), { class: "round back", "data-key": "back" }), el("h1", {}, title), S.view !== "talk" && round("mic", "Talk", () => S.talk(), { class: "round talk", "data-key": "go:talk" })), kids);
 
 export const time = (d = new Date(), short) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(short ? {} : { hour12: true }) }).replace(short ? /^$/ : /\s?[ap]\.?m\.?/i, "");
 export const date = () => new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
@@ -110,17 +120,18 @@ export function chime(times = 1) {
 }
 /** Say something through this screen: with the browser's voice, or Home Assistant's if the browser has none. */
 export function speak(text) {
+  if (shell) return shell.say(text, me.lang || navigator.language);
   if (window.speechSynthesis?.getVoices().length || !S.hub?.info.mouth) {
     try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); if (me.lang) u.lang = me.lang; speechSynthesis.speak(u); return; } catch { /* no voice here */ }
   }
   if (S.hub?.info.mouth) S.hub.say(text).catch(() => {}); // it's on the screen anyway
 }
-export const hush = () => { try { speechSynthesis.cancel(); } catch { /* it wasn't speaking */ } };
+export const hush = () => { try { shell?.hush(); speechSynthesis.cancel(); } catch { /* it wasn't speaking */ } };
 
 /** Listening needs a secure address (localhost counts). It uses the browser's own ears, or else Home Assistant's. */
-const Ear = window.isSecureContext && (window.SpeechRecognition || window.webkitSpeechRecognition);
+const Ear = window.isSecureContext && !shell && (window.SpeechRecognition || window.webkitSpeechRecognition);
 const mic = window.isSecureContext && !!navigator.mediaDevices?.getUserMedia;
-export const canListen = () => !!Ear || (mic && !!S.hub?.info.ears);
+export const canListen = () => !!shell?.canHear() || !!Ear || (mic && !!S.hub?.info.ears);
 export const hasEar = !!Ear;
 let quit = () => {};
 /** Stop listening without doing anything. */
@@ -128,6 +139,11 @@ export const stopListening = () => quit();
 export const listen = (onPart = () => {}) => {
   hush();
   waitForName(false);
+  if (shell?.canHear()) return new Promise((ok, no) => {
+    window.homeHeard = (kind, text) => { if (kind === "part") onPart(text); else if (kind === "done" && text) ok(text); else no(new Error(kind === "error" && text ? text : "I didn't hear anything")); };
+    quit = () => { no(new Error("stopped")); shell.stopHearing(); };
+    shell.hear(me.lang || navigator.language);
+  });
   if (!Ear) return S.hub.hear((stop) => (quit = stop));
   return new Promise((ok, no) => {
     const ear = new Ear();
@@ -161,3 +177,7 @@ export function waitForName(on, heard) {
 
 /** A text box for several lines. */
 export const area = (key, label, props = {}) => el("label", { class: "field", for: key }, el("span", {}, label), Object.assign(el("textarea", { rows: 4, ...props, id: key, "data-key": key, oninput: (ev) => (S.draft[key] = ev.target.value) }), { value: S.draft[key] || "" }));
+
+/** Away from home, or on any https address, pictures are taken one at a time: a live stream can't come through the home link. */
+export const far = location.protocol === "https:";
+export const cameraPicture = (e, alt) => el("img", { class: "camera", alt, "data-k": `cam:${e.id}`, ...(far ? { "data-still": `/api/camera_proxy/${e.id}?token=${e.attr.access_token}`, src: `/api/camera_proxy/${e.id}?token=${e.attr.access_token}&at=${Math.floor(Date.now() / 6000)}` } : { src: `/api/camera_proxy_stream/${e.id}?token=${e.attr.access_token}` }) });

@@ -4,9 +4,10 @@ import { habitRoutine, habits, ideas, worthAdding } from "./ideas.js";
 import { button, el, field, page, run, S, time, toggle } from "./ui.js";
 import { clockText } from "./words.js";
 import { deviceRow } from "./room.js";
+import { favourites } from "./home.js";
 
 let about = null;
-export const openThing = (id) => { if (S.view !== "thing") S.from = S.view; about = id; did = null; S.go("thing"); };
+export const openThing = (id) => { about = id; did = null; S.go("thing"); };
 
 const isMade = (id) => [...S.hub.states.values()].find((e) => domain(e.id) === "automation" && e.attr.id === id);
 export const money = (kwh) => { const { price } = S.hub.shared.prefs; if (!price) return ""; try { return new Intl.NumberFormat([], { style: "currency", currency: S.hub.info.currency || "INR", maximumFractionDigits: 0 }).format(kwh * price); } catch { return ""; } };
@@ -45,6 +46,8 @@ export function thingView() {
   const { prefs } = hub.shared, keep = prefs.keep || [], stays = keep.includes(e.id), energy = hub.home.sibling(e.id, "energy"), used = hub.used.get(energy), battery = hub.states.get(hub.home.sibling(e.id, "battery"));
   const rename = async (ev) => { ev.preventDefault(); const name = S.draft[`name:${about}`].trim(); if (name && name !== nameOf(e)) await run(() => hub.rename(e.id, name), "Renamed"); };
   const setKeep = () => run(async () => { await hub.save("prefs", { ...prefs, keep: stays ? keep.filter((x) => x !== e.id) : [...keep, e.id] }); await hub.shareWithVoices(e.id, stays); }, stays ? "It can be turned off again" : "It stays on");
+  const favs = prefs.favs?.length ? prefs.favs : favourites().map(([x]) => x.id), first = favs.includes(e.id);
+  const setFirst = () => run(() => hub.save("prefs", { ...prefs, favs: first ? favs.filter((x) => x !== e.id) : [...favs, e.id] }), first ? "Taken off the first page" : "On the first page");
   const lamp = async () => { const id = await run(() => hub.makeLamp(e.id), "It's a light now, everywhere"); if (id && id !== true) openThing(id); };
   return [page(nameOf(e),
     el("ul", { class: "devices one" }, deviceRow(e, room || { id: "_none" }, true)),
@@ -56,6 +59,7 @@ export function thingView() {
         d === "switch" && !e.attr.spoken && el("section", {}, el("h2", {}, "What's plugged in"), el("ul", { class: "devices one" },
           el("li", {}, el("div", { class: "what" }, el("b", {}, "It must stay on"), el("span", {}, "For a fridge or the Wi-Fi router. Nothing here or by voice turns it off.")), toggle("keep", "It must stay on", stays, setKeep)),
           !stays && el("li", {}, el("div", { class: "what" }, el("b", {}, "It's a lamp"), el("span", {}, "Then it's one of your lights: \"turn off the lights\" includes it.")), button("Make it a light", lamp, { "data-key": "lamp" })))),
+        el("section", {}, el("ul", { class: "devices one" }, el("li", {}, el("div", { class: "what" }, el("b", {}, "On the first page"), el("span", {}, "One touch away when you open the home")), toggle("fav", "On the first page", first, setFirst)))),
         !e.attr.spoken && el("section", {}, el("h2", {}, "Name and room"),
           el("form", { class: "row", onsubmit: rename }, field(`name:${about}`, "Name", { value: nameOf(e), required: true }), el("button", { "data-key": "rename" }, "Rename")),
           field(`room:${about}`, "Room", { value: room?.id === "_none" ? "" : room?.id, onchange: (ev) => ev.target.value && run(() => hub.putInRoom(e.id, ev.target.value), "Moved") }, [["", "Not in a room"], ...hub.home.allRooms.map((r) => [r.id, r.name])])),

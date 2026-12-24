@@ -1,7 +1,9 @@
 // One room and everything in it.
 import { canColour, canDim, canWarm, domain, isOn, level, nameOf, senses } from "./model.js";
-import { button, choose, el, page, run, S, slider, toggle } from "./ui.js";
+import { cameraPicture, button, choose, el, page, run, S, slider, toggle } from "./ui.js";
+import { icon } from "./icons.js";
 import { things } from "./plan.js";
+import { iconOf } from "./tiles.js";
 import { openThing } from "./thing.js";
 
 const MODES = { off: "Off", cool: "Cool", heat: "Heat", heat_cool: "Auto", auto: "Auto", dry: "Dry", fan_only: "Fan" };
@@ -50,7 +52,7 @@ export function deviceRow(e, room, alone) {
       ? act("Press again to unlock", async () => { unlocking = null; if (await S.guard()) call("unlock"); }, "lock")
       : act("Unlock", () => { unlocking = e.id; S.draw(); setTimeout(() => { if (unlocking === e.id) { unlocking = null; S.draw(); } }, 5000); }, "lock"));
     else main.push(act("Lock", () => call("lock"), "lock"));
-  } else if (d === "vacuum") { 
+  } else if (d === "vacuum") {
     const battery = hub.states.get(hub.home.sibling(e.id, "battery"))?.state ?? e.attr.battery_level, busy = e.state === "cleaning";
     say = [{ error: "Needs help" }[e.state] || word(e.state), battery != null && `battery ${Math.round(battery)}%`].filter(Boolean).join(", ");
     main.push(busy && f & 4 ? act("Pause", () => call("pause"), "clean") : act(e.state === "paused" ? "Carry on" : "Clean", () => call("start"), "clean"), f & 16 && e.state !== "docked" && act("Go home", () => call("return_to_base")), f & 512 && act("Find it", () => call("locate")));
@@ -67,7 +69,7 @@ export function deviceRow(e, room, alone) {
         [["YouTube", "https://www.youtube.com"], ["Netflix", "https://www.netflix.com/title"], ["Prime Video", "https://app.primevideo.com"]].map(([n, activity]) => act(n, () => call("turn_on", { activity })))));
   } else if (d === "camera") {
     say = "";
-    if (e.attr.access_token) more.push(el("img", { class: "camera", alt: nameOf(e), src: `/api/camera_proxy_stream/${e.id}?token=${e.attr.access_token}`, "data-stay": e.id }));
+    if (e.attr.access_token) more.push(cameraPicture(e, nameOf(e)));
   } else if (d === "media_player") {
     const live = ["playing", "paused"].includes(e.state);
     say = live && e.attr.media_title ? [e.attr.media_title, e.attr.media_artist].filter(Boolean).join(", ") : { off: "Off", playing: "Playing" }[e.state] || "Quiet";
@@ -78,7 +80,7 @@ export function deviceRow(e, room, alone) {
   }
   if (!alone && room.id === "_none" && hub.home.allRooms.length) more.push(el("select", { "aria-label": `Put ${nameOf(e)} in a room`, "data-key": `${e.id}:room`, onchange: (ev) => run(() => hub.putInRoom(e.id, ev.target.value), "Moved") }, el("option", {}, "Put in a room"), hub.home.allRooms.map((r) => el("option", { value: r.id }, r.name))));
   const art = d === "media_player" && e.state === "playing" && e.attr.entity_picture;
-  return el("li", { class: on ? "on" : "" }, art && el("img", { class: "art", alt: "", src: art, onerror: (ev) => ev.target.remove() }), alone ? el("div", { class: "what" }, el("b", {}, say || nameOf(e))) : el("button", { type: "button", class: "what", "data-key": `more:${e.id}`, "aria-label": `More about ${nameOf(e)}`, onclick: () => openThing(e.id) }, el("b", {}, nameOf(e)), say && el("span", {}, say)), main, more);
+  return el("li", { class: on ? "on" : "", "data-k": `row:${e.id}`, style: d === "light" && on ? { "--lamp": `rgb(${e.attr.rgb_color || [255, 214, 140]})` } : {} }, !art && el("span", { class: "disc" }, icon(iconOf(e))), art && el("img", { class: "art", alt: "", src: art, onerror: (ev) => ev.target.remove() }), alone ? el("div", { class: "what" }, el("b", {}, say || nameOf(e))) : el("button", { type: "button", class: "what", "data-key": `more:${e.id}`, "aria-label": `More about ${nameOf(e)}`, onclick: () => openThing(e.id) }, el("b", {}, nameOf(e)), say && el("span", {}, say)), main, more);
 }
 
 export function roomView(room) {

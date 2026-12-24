@@ -43,8 +43,16 @@ export class Hub {
     const mine = buttons.filter((b) => ids.includes(b.id));
     const lost = mine.find((b) => !this.speaker(b.speaker));
     if (lost) throw new Error(`the speaker that controls ${lost.name} isn't connected`);
+    // Show it at once, as a light switch would, and take it back if it didn't work.
+    const was = ids.map((id) => this.states.get(id)).filter((e) => e && !e.attr.spoken && ["light", "switch", "fan"].includes(domain(e.id)) && (e.state === "on") !== on);
+    for (const e of was) this.states.set(e.id, { ...e, state: on ? "on" : "off" });
+    if (was.length) this.onChange();
+    try { await this.#turn(on, ids, buttons); }
+    catch (e) { for (const x of was) this.states.set(x.id, x); this.onChange(); throw e; }
+    if (mine.length) await this.save("buttons", this.shared.buttons.map((b) => (ids.includes(b.id) ? { ...b, is: on } : b)));
+  }
+  async #turn(on, ids, buttons) {
     // One at a time: a speaker drops commands that arrive together.
     for (const s of turnSteps(on, ids, buttons, this.home.speakers)) await this.step(s);
-    if (mine.length) await this.save("buttons", this.shared.buttons.map((b) => (ids.includes(b.id) ? { ...b, is: on } : b)));
   }
 }

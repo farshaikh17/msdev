@@ -1,7 +1,8 @@
 // Settings: some for this screen, some for the whole home.
 import { readList } from "./words.js";
-import { area, button, chime, choose, el, field, me, page, readySound, remember, hasEar, run, S, small, toast, toggle } from "./ui.js";
+import { area, button, chime, choose, el, field, me, page, readySound, remember, hasEar, run, S, shell, small, toast, toggle } from "./ui.js";
 import { signOut } from "./home-assistant.js";
+import { openRow } from "./connect.js";
 
 const TYPES = [["light", "Light"], ["fan", "Fan"], ["climate", "AC"], ["switch", "TV, plug or something else"]];
 const setting = (label, note, control) => el("li", {}, el("div", { class: "what" }, el("b", {}, label), note && el("span", {}, note)), control);
@@ -21,6 +22,15 @@ function laptop() {
     el("p", {}, `Makes a small window you can open like an app${/Windows/.test(here) ? ". It also opens by itself when the laptop starts" : ""}. ${/Windows/.test(here) ? "Press Start, type PowerShell, open it, paste this and press Enter." : "Open Terminal, paste this and press Enter."}`),
     el("textarea", { class: "command", readonly: true, rows: 5, "aria-label": "Command", "data-key": "command", onfocus: (ev) => ev.target.select() }, command),
     button("Copy", async (ev) => { const box = ev.target.previousSibling; box.select(); try { await navigator.clipboard.writeText(command); } catch { document.execCommand("copy"); } toast("Copied"); }));
+}
+
+/** The version, and how new ones arrive. */
+function about() {
+  const { hub } = S, l = hub.info.link, line = (k) => l?.release?.match(new RegExp(`^${k}: *(.*)$`, "m"))?.[1];
+  if (!l) return el("p", { class: "note" }, "Sign in as the home's owner to see updates here.");
+  return [el("p", {}, `Version ${line("version") || "unknown"}. ${l.updates ? "New versions arrive by themselves." : "Run the install line again to update."}`), line("new") && el("p", { class: "note" }, line("new")),
+    l.restart && el("p", { class: "warn" }, "Part of the new version starts after a restart. That happens by itself at four in the morning."),
+    el("div", { class: "pick" }, l.updates && button("Look for an update", async () => { if (await run(() => hub.update(), "Looking. It takes about a minute.")) setTimeout(() => hub.look?.(), 60000); }), l.restart && button("Restart now", () => run(() => hub.restartServer(), "Restarting. Give it a minute."), { "data-key": "restart" }), button("Add a phone", () => { openRow("Your other phones and laptops"); S.go("connect"); }))];
 }
 
 export function setupView() {
@@ -92,6 +102,7 @@ export function setupView() {
         el("h3", {}, "PIN"),
         el("p", {}, prefs.pin ? "Setup, routines and unlocking doors ask for the PIN. It keeps guests and children out, not a determined person." : "Ask for a PIN before opening Setup, changing routines or unlocking a door."),
         el("form", { class: "row", onsubmit: setPin }, field("pin", prefs.pin ? "New PIN, or empty to remove it" : "PIN", { type: "password", inputmode: "numeric", autocomplete: "new-password", maxlength: 8 }), el("button", { "data-key": "setPin" }, "Save"))),
+      el("section", {}, el("h2", {}, "This app"), about()),
       el("section", {}, el("h2", {}, "This screen"),
         field("meName", "Name", { value: me.name, placeholder: "Living room phone", onchange: (ev) => remember({ name: ev.target.value.trim() }) }),
         field("meRoom", "This screen is in", { value: me.room, onchange: (ev) => remember({ room: ev.target.value }) }, [["", "No room"], ...allRooms.map((r) => [r.id, r.name])]),
@@ -104,10 +115,12 @@ export function setupView() {
           flip("sayTimers", "Say timers out loud", "Timers started here are also said by your speakers"),
           setting("Rest after", null, choose("Rest after", [[1, "1 min"], [5, "5 min"], [15, "15 min"], [0, "Never"]], me.restAfter, (v) => { remember({ restAfter: v }); S.draw(); })),
           setting("Dim at night", null, choose("Night", [[21, "From 9"], [22, "From 10"], [23, "From 11"], [-1, "Never"]], me.nightFrom, (v) => { remember({ nightFrom: v }); S.draw(); }))),
+        shell && [el("p", { class: "note" }, shell.hasInfrared() ? "This phone has an infrared blaster, so it can act as a remote control." : "This phone has no infrared blaster."),
+          el("div", { class: "pick" }, button("Make this the phone's main app", () => shell.settings("home")), button("Phone settings", () => shell.settings("")))],
         el("div", { class: "pick" },
-          !small && innerWidth > 700 && button("Open as a small window", () => S.popOut()),
-          document.fullscreenEnabled && button(document.fullscreenElement ? "Leave full screen" : "Full screen", async () => { try { await (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()); } catch { toast("This browser doesn't allow full screen"); } S.draw(); }, { "data-key": "full" }),
+          !shell && !small && innerWidth > 700 && button("Open as a small window", () => S.popOut()),
+          !shell && document.fullscreenEnabled && button(document.fullscreenElement ? "Leave full screen" : "Full screen", async () => { try { await (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()); } catch { toast("This browser doesn't allow full screen"); } S.draw(); }, { "data-key": "full" }),
           button("Test the sound", () => { readySound(); chime(2); }),
           !hub.sample && button("Sign out", async () => { await signOut(); location.reload(); }, { class: "quiet" })),
-        !hub.sample && laptop())))];
+        !hub.sample && !shell && laptop())))];
 }

@@ -13,14 +13,25 @@ const OPEN = [
   /^\/api\/alexa\/smart_home$/,
   /^\/api\/webhook\/[0-9a-f]{64}$/, // the Home Assistant app on people's phones, saying where they are
 ];
+/** The home screen itself, for people's own phones and laptops. The phone only answers these when that's switched on. */
+const APP = [
+  /^\/$/,
+  /^\/local\/home-screen\/(v\d+\/)?[\w-]+\.(html|js|css|woff2|png|json|txt)$/,
+  /^\/api\/websocket$/,
+  /^\/api\/calendars\/calendar\.\w+$/,
+  /^\/api\/config\/(automation|script)\/config\/hs_\w+$/,
+  /^\/api\/config\/config_entries\/flow(\/\w+)?$/,
+  /^\/api\/(camera_proxy\/camera|media_player_proxy\/media_player)\.\w+$/,
+  /^\/media\/local\/photos\/[\w .%()-]+\.(jpe?g|png|webp|gif|heic)$/i,
+];
+const MOST = 24; // screens at once
 const BIGGEST = 1024 * 1024;
 const plain = (text, status) => new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === "/") return plain("This is a home's private link. There's nothing to see here.", 200);
-    if (pathname !== "/line" && !OPEN.some((r) => r.test(pathname))) return plain("Not here", 404);
+    if (pathname !== "/line" && ![...OPEN, ...APP].some((r) => r.test(pathname))) return plain("Not here", 404);
     return env.DOOR.getByName("home").fetch(request);
   },
 };
@@ -33,7 +44,8 @@ export class Door extends DurableObject {
   #waiting = new Map();
 
   async fetch(request) {
-    return new URL(request.url).pathname === "/line" ? this.#line(request) : this.#pass(request);
+    const { pathname } = new URL(request.url);
+    return pathname === "/line" ? this.#line(request) : pathname === "/api/websocket" ? this.#screen(request) : this.#pass(request);
   }
 
   /** The phone connects. The first key ever used owns this link, and no other works after it. */
@@ -44,14 +56,30 @@ export class Door extends DurableObject {
     const mine = await fingerprint(key), owner = await this.ctx.storage.get("owner");
     if (owner && owner !== mine) return plain("This link belongs to another home", 403);
     if (!owner) await this.ctx.storage.put("owner", mine);
-    for (const old of this.ctx.getWebSockets()) old.close(4000, "replaced");
+    for (const old of this.ctx.getWebSockets("line")) old.close(4000, "replaced");
+    this.#hangUp();
     const [client, server] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, ["line"]);
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  #home() { return this.ctx.getWebSockets("line").filter((w) => w.readyState === WebSocket.OPEN).at(-1); }
+
+  /** Somebody's phone or laptop shows the home screen: carry its messages both ways. The home checks who it is. */
+  #screen(request) {
+    if (request.headers.get("upgrade") !== "websocket") return plain("Not here", 404);
+    const line = this.#home();
+    if (!line) return plain("The home isn't connected right now", 503);
+    if (this.ctx.getWebSockets("screen").length >= MOST) return plain("Too many screens", 429);
+    const [client, server] = Object.values(new WebSocketPair()), id = crypto.randomUUID();
+    this.ctx.acceptWebSocket(server, ["screen", id]);
+    line.send(JSON.stringify({ ws: id, open: true }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  #hangUp() { for (const w of this.ctx.getWebSockets("screen")) w.close(1012, "The home went away"); }
+
   async #pass(request) {
-    const line = this.ctx.getWebSockets().filter((w) => w.readyState === WebSocket.OPEN).at(-1);
+    const line = this.#home();
     if (!line) return plain("The home isn't connected right now", 503);
     if (Number(request.headers.get("content-length")) > BIGGEST) return plain("Too big", 413);
     const body = await request.arrayBuffer();
@@ -68,11 +96,24 @@ export class Door extends DurableObject {
     return new Response([101, 204, 205, 304].includes(m.status) || request.method === "HEAD" ? null : unpack(m.body), { status: m.status, headers: m.headers });
   }
 
-  webSocketMessage(_, message) {
+  webSocketMessage(from, message) {
+    const [kind, id] = this.ctx.getTags(from);
+    if (kind === "screen") {
+      if ((message.length ?? message.byteLength) > BIGGEST) return from.close(1009, "Too big");
+      return this.#home()?.send(JSON.stringify(typeof message === "string" ? { ws: id, text: message } : { ws: id, bytes: pack(message) }));
+    }
     let m;
     try { m = JSON.parse(message); } catch { return; }
-    this.#waiting.get(m.id)?.ok(m);
+    if (!m.ws) return this.#waiting.get(m.id)?.ok(m);
+    const [screen] = this.ctx.getWebSockets(m.ws);
+    if (!screen) return;
+    if (m.close) screen.close(1000); else screen.send(m.text);
   }
-  webSocketClose(line) { for (const w of [...this.#waiting.values()]) if (w.line === line) w.ok(null); }
-  webSocketError(line) { this.webSocketClose(line); }
+  webSocketClose(from) {
+    const [kind, id] = this.ctx.getTags(from);
+    if (kind === "screen") return this.#home()?.send(JSON.stringify({ ws: id, close: true }));
+    for (const w of [...this.#waiting.values()]) if (w.line === from) w.ok(null);
+    if (!this.#home()) this.#hangUp();
+  }
+  webSocketError(from) { this.webSocketClose(from); }
 }

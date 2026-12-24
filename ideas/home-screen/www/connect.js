@@ -1,10 +1,11 @@
 // Everything the home can be joined to: what works, what's missing, and how to add it.
 import { domain, nameOf } from "./model.js";
-import { button, canListen, copyLine, el, field, hasEar, page, run, S, toggle } from "./ui.js";
+import { button, canListen, copyLine, el, far, field, hasEar, page, run, S, toggle } from "./ui.js";
+import { qr } from "./smartlife.js";
 
 const has = (...d) => S.hub.info.entries.filter((e) => d.includes(e.domain));
 const entry = (...d) => { const l = has(...d); return !l.length ? "off" : l.every((e) => ["loaded", "setup_in_progress", "not_loaded"].includes(e.state)) ? "on" : "bad"; };
-const BRANDS = { tuya: "Tuya or Smart Life", hue: "Philips Hue", tplink: "TP-Link Tapo or Kasa", smartthings: "Samsung SmartThings", lg_thinq: "LG ThinQ", wiz: "WiZ", switchbot: "SwitchBot", shelly: "Shelly", broadlink: "Broadlink remote for AC and TV", matter: "Matter" };
+const BRANDS = { hue: "Philips Hue", tplink: "TP-Link Tapo or Kasa", smartthings: "Samsung SmartThings", lg_thinq: "LG ThinQ", wiz: "WiZ", switchbot: "SwitchBot", shelly: "Shelly", broadlink: "Broadlink remote for AC and TV", matter: "Matter" };
 
 /** [name, what it gives, state, steps, the integration to add (or a Home Assistant page)] */
 const list = () => {
@@ -20,7 +21,8 @@ const list = () => {
       ["Both speakers by voice", "Lets the wake word and the AI helper use Alexa and Google too", hub.states.has("script.hs_voice_everyone") || [...hub.states.keys()].some((id) => id.startsWith("script.hs_voice_")) || (hub.sample && has("automation").length) ? "on" : "off", home.speakers.length ? "One press. Press it again after adding another speaker." : "Connect Alexa or Google first.", home.speakers.length ? "do:link" : null],
     ]],
     ["Your things", [
-      ...Object.entries(BRANDS).map(([d, n]) => [n, null, entry(d), "Sign in with the account you use in its own app. Its lights, plugs and AC then appear in the rooms.", d]).filter(([, , st, , d]) => st !== "off" || ["tuya", "broadlink"].includes(d)),
+      ["Smart Life", "Plugs, lights and vacuums from the Smart Life or Tuya app", entry("tuya"), "Free. You'll need the Smart Life app once, to show who you are.", "go:smartlife"],
+      ...Object.entries(BRANDS).map(([d, n]) => [n, null, entry(d), "Sign in with the account you use in its own app. Its lights, plugs and AC then appear in the rooms.", d]).filter(([, , st, , d]) => st !== "off" || ["broadlink"].includes(d)),
       ["Another brand", "Home Assistant knows more than a thousand", "ask", "Open the list and search for the name on the box or the app.", "page:/config/integrations/dashboard/add"],
       ["Only in Alexa or Google", "Things no other way reaches", hub.shared.buttons.length ? "on" : "ask", "List them in Setup. Pressing one sends the speaker the words you'd say.", "go:setup"],
       ["Projector or TV", "Arrows, volume and apps from here, if it runs Android TV", entry("androidtv_remote", "samsungtv", "webostv"), "Needs its address: look in the projector's network settings. It then shows a code to type in.", "androidtv_remote"],
@@ -33,6 +35,7 @@ const list = () => {
       ["Photos when resting", null, "ask", "Put pictures in the photos folder in Home Assistant's media, then turn it on in Setup.", "page:/media-browser"],
     ]],
     ["From anywhere, free", [
+      ["Your other phones and laptops", "This whole app on any phone, tablet or browser, for everyone at home", open && link.app ? "on" : "ask", null, "app"],
       ["Home link", "A free, private address on the internet, so Google, Alexa, AI apps and your phones can reach this home. No device to buy.", !link ? "off" : open ? "on" : link.address ? "bad" : "off", null, "door"],
       ["Claude and other AI apps", "They can see and control your home, and use these screens", open && link.ai ? "on" : "off", null, "ai"],
       ["Google Home app", "Everything here shows up there as smart devices", !link?.google ? "off" : open && link.google_on !== false ? "on" : "bad", null, "google"],
@@ -42,8 +45,14 @@ const list = () => {
   ];
 };
 
+const hubIsHere = () => !S.hub.sample && ["localhost", "127.0.0.1"].includes(location.hostname);
+/** This phone's address on the Wi-Fi, which the server writes down. */
+let lan = "http://192.168.1.20:8123";
+if (["localhost", "127.0.0.1"].includes(location.hostname)) fetch("address.txt", { cache: "no-store" }).then((r) => (r.ok ? r.text() : "")).then((t) => { if (/^http:\/\/[\d.]+:\d+$/.test(t.trim())) lan = t.trim(); }).catch(() => {});
 const WORD = { on: "Working", bad: "Needs attention", off: "Not connected", ask: "" };
 let open = null;
+/** Come to Connections with this one already open. */
+export const openRow = (name) => { open = name; };
 
 const steps = (...l) => el("ol", {}, l.map((x) => el("li", {}, x)));
 const web = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -52,9 +61,17 @@ const TROUBLE = { taken: "This link belongs to another home. Make a new one.", "
 
 /** The parts of the free link. Each returns what to show under its name. */
 const LINK = {
+  app(l) {
+    const away = l.door === "connected";
+    const near = !hubIsHere() ? location.origin : lan, at = l.app && away ? l.address : near && `${near}/local/home-screen/index.html`;
+    return [away && el("div", { class: "row" }, el("span", {}, "Open it from anywhere, not just the home Wi-Fi"), toggle("appOn", "Open this app from anywhere", l.app, () => run(() => S.hub.setLink("app", { on: !l.app })))),
+      at && el("div", { class: "scan" }, qr(at), el("div", {}, el("p", {}, l.app && away ? "Works on any phone, tablet or laptop, anywhere." : "Works on the home Wi-Fi."),
+        steps("Point the other phone's camera at this.", "Sign in with your home's name and password. Use the same ones on every phone, so notes and lists are shared.", "On an iPhone or iPad, press Share, then Add to Home Screen. On Android, press the browser's menu, then Add to Home screen."), copyLine("Or type this address", at))),
+      !away && el("p", {}, "To open it away from home too, and as a full-screen app on an iPhone, set up the home link first."), !away && button("Home link", () => { open = "Home link"; S.draw(); }, { "data-key": "toDoor" })];
+  },
   door(l) {
     const save = async (address) => { if (await run(() => S.hub.setLink("door", { address }))) for (const wait of [1500, 4000]) setTimeout(() => S.hub.look?.(), wait); };
-    return [el("p", {}, "The phone calls out to it, so nothing is opened in your router. Only sign-in and these links work there, never the whole home. It runs on Cloudflare's free plan."),
+    return [el("p", {}, "The phone calls out to it, so nothing is opened in your router. Only sign-in, these links and this app work there. It runs on Cloudflare's free plan."),
       l.address ? [copyLine("Link's address", l.address), l.door !== "connected" && el("p", {}, TROUBLE[l.door] || ""), button("Turn the link off", () => save(""), { class: "quiet", "data-key": "closeDoor" })]
         : [el("p", {}, web(GUIDE, "The guide"), " shows how to make one."), el("form", { class: "row", onsubmit: (ev) => { ev.preventDefault(); save(S.draft.doorAt); } }, field("doorAt", "Link's address", { placeholder: "https://home-link.example.workers.dev", required: true, inputmode: "url", autocapitalize: "off" }), el("button", { "data-key": "openDoor" }, "Connect"))]];
   },
@@ -103,8 +120,9 @@ export function connectView() {
   const act = (name, how) => {
     if (!how) return null;
     if (how === "do:link") return button("Set it up", () => run(async () => { await hub.linkVoices(); await hub.look(); S.draw(); }, "Every voice can use your speakers now"), { class: "go", "data-key": `add:${name}` });
-    if (how.startsWith("go:")) return button("Open Setup", () => S.go(how.slice(3)), { "data-key": `add:${name}` });
+    if (how.startsWith("go:")) return button(how === "go:setup" ? "Open Setup" : "Bring them across", () => S.go(how.slice(3)), { "data-key": `add:${name}` });
     if (hub.sample) return el("p", { class: "note" }, "In your real home, a button here opens the sign-in.");
+    if (far) return el("p", { class: "note" }, "Do this one on the home's own screen, or on the home Wi-Fi.");
     const href = how.startsWith("page:") ? how.slice(5) : `/_my_redirect/config_flow_start?domain=${how}`;
     return el("a", { class: "button", href, target: window.kioskSatellite || window.fully ? null : "_blank", rel: "noopener", "data-key": `add:${name}` }, how.startsWith("page:") ? "Open" : "Connect");
   };

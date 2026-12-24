@@ -1,7 +1,7 @@
 // Things that happen by themselves, and saved scenes. Both live in Home Assistant, so they work with every screen off.
 import { commandStep, DAY_NAMES, domain, nameOf, routine, sayStep, snapshot, turnSteps } from "./model.js";
 import { button, choose, el, field, page, run, S, toggle } from "./ui.js";
-import { runScene } from "./plan.js";
+import { runScene } from "./home.js";
 import { knowsWho } from "./ideas.js";
 
 const ALL = Object.keys(DAY_NAMES);

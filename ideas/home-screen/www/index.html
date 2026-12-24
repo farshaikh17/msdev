@@ -3,10 +3,17 @@
 <head>
 <meta charset="utf-8">
 <title>Home screen</title>
-<meta name="claude:search" content="A smart home system for a wall phone and a projector, drawn as a blueprint floor plan. Rooms fill with lamplight when their lights are on. Say or type anything and it does it itself or passes it to Alexa, Google or an AI helper. It controls lights, fans, AC, music and cameras, and keeps alarms, timers, notes, a shopping list, a calendar and routines. Also runs as a small window on a laptop. Similar to Apple Home or an Echo Show.">
+<meta name="claude:search" content="A smart home system for a wall phone and a projector, in the spirit of Apple Home and StandBy. The resting clock takes the colour of the lamps that are on. Say or type anything and it does it itself or passes it to Alexa, Google or an AI helper. It controls lights, fans, AC, music and cameras, and keeps alarms, timers, notes, a shopping list, a calendar and routines. Also runs as a small window on a laptop. Similar to Apple Home or an Echo Show.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#1d3c96">
-<style>html, body { background: #1d3c96; margin: 0; }</style>
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="app.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Home">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>html, body { background: #000; margin: 0; }</style>
 </head>
 <body>
 <main id="app"></main>
@@ -15,15 +22,23 @@
 <script type="module">
 // Browsers may keep these files for a month. The installer puts each version in its own folder
 // and names it in version.txt, so every screen picks up a new version by itself.
-let v = "";
-try { const r = await fetch("version.txt", { cache: "no-store" }); if (r.ok) v = (await r.text()).trim(); } catch {}
-if (!/^v[\w-]+$/.test(v)) v = "";
-window.homeVersion = v;
-const from = new URL(v ? `${v}/` : "./", location.href.split(/[?#]/)[0]);
-const css = document.createElement("link");
-css.rel = "stylesheet"; css.href = new URL("style.css", from);
-await new Promise((ok) => { css.onload = css.onerror = ok; document.head.append(css); });
-await import(new URL("app.js", from));
+const read = async (f) => { try { const r = await fetch(f, { cache: "no-store" }), v = r.ok ? (await r.text()).trim() : ""; return /^v[\w-]+$/.test(v) ? v : ""; } catch { return ""; } };
+async function open(v) {
+  const from = new URL(v ? `${v}/` : "./", location.href.split(/[?#]/)[0]);
+  const css = document.createElement("link");
+  css.rel = "stylesheet"; css.href = new URL("style.css", from);
+  await new Promise((ok) => { css.onload = css.onerror = ok; document.head.append(css); });
+  try { await import(new URL("app.js", from)); } catch (e) { css.remove(); throw e; }
+}
+window.homeVersion = await read("version.txt");
+try { await open(window.homeVersion); }
+catch (e) {
+  // A new version that doesn't start: use the one before it, and keep looking for a better one.
+  console.error(e);
+  const before = await read("previous.txt");
+  if (!before || before === window.homeVersion) throw e;
+  await open(before);
+}
 </script>
 </body>
 </html>

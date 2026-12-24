@@ -1,6 +1,8 @@
 """What the home screen needs from the server: a link to the internet, the Alexa and Google Home apps, and tools for AI apps."""
 
+import contextlib
 import logging
+from pathlib import Path
 import re
 import secrets
 from typing import Any
@@ -12,6 +14,7 @@ from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import config_validation as cv, entity_registry as er, llm
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.setup import async_setup_component
@@ -35,7 +38,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     home = hass.data[DOMAIN] = Home(hass, config)
     await home.load()
     llm.async_register_api(hass, HomeScreenTools(hass))
-    for command in (ws_status, ws_door, ws_apps, ws_ai):
+    for command in (ws_status, ws_door, ws_apps, ws_ai, ws_app, ws_update):
         websocket_api.async_register_command(hass, command)
 
     async def on_notice(call: ServiceCall) -> None:
@@ -56,10 +59,29 @@ class Home:
         self.data: dict[str, Any] = {}
         self.running: dict[str, Any] = {}
         self.door: Door | None = None
+        # The updater on the phone and this part leave each other notes in these files.
+        self.changed, self.wanted = Path(hass.config.path(".home_screen_restart")), Path(hass.config.path(".home_screen_update"))
+        self.release, self.updates = "", False
+
+    def read_notes(self, starting: bool = False) -> None:
+        """Which version this is, and whether the phone's updater is there. Touches the disk."""
+        if starting:
+            self.changed.unlink(missing_ok=True)
+        folder = Path(self.hass.config.path("www/home-screen"))
+        self.updates = (folder / "updates.txt").exists()
+        with contextlib.suppress(OSError):
+            self.release = (folder / "release.txt").read_text()
+
+    async def early_morning(self, _: Any) -> None:
+        """New server parts start working at four in the morning, when nobody notices the restart."""
+        if await self.hass.async_add_executor_job(self.changed.exists):
+            await self.hass.services.async_call("homeassistant", "restart")
 
     async def load(self) -> None:
         """Read the choices and act on them."""
-        self.data = {"address": "", "key": secrets.token_urlsafe(48), "google": "", "alexa": False, "hidden": [], **(await self.store.async_load() or {})}
+        await self.hass.async_add_executor_job(self.read_notes, True)
+        async_track_time_change(self.hass, self.early_morning, hour=4, minute=7, second=0)
+        self.data = {"address": "", "key": secrets.token_urlsafe(48), "google": "", "alexa": False, "app": False, "hidden": [], **(await self.store.async_load() or {})}
         self.open_door()
         await self.start_apps()
 
@@ -72,7 +94,7 @@ class Home:
     def open_door(self) -> None:
         """Connect to the door, if there is one."""
         if self.data["address"]:
-            self.door = Door(self.hass, self.data["address"], self.data["key"])
+            self.door = Door(self.hass, self.data["address"], self.data["key"], lambda: self.data["app"])
             self.door.start()
 
     async def set_door(self, address: str) -> None:
@@ -128,15 +150,17 @@ class Home:
         return {
             "address": self.data["address"], "door": self.door.state if self.door else "off",
             "google": self.data["google"], "google_on": "google_assistant" in self.running or "google_assistant" in self.config, "alexa": self.data["alexa"], "hidden": self.data["hidden"], "shown": SHOWN, "never": sorted(self.hidden() - set(self.data["hidden"])),
-            "restart": self.restart(), "ai": bool(self.hass.config_entries.async_loaded_entries("mcp_server")),
+            "app": self.data["app"], "release": self.release, "updates": self.updates,
+            "restart": self.restart() or self.changed.exists(), "ai": bool(self.hass.config_entries.async_loaded_entries("mcp_server")),
         }
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_screen/status"})
 @websocket_api.require_admin
-@callback
-def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+@websocket_api.async_response
+async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Say how things are."""
+    await hass.async_add_executor_job(hass.data[DOMAIN].read_notes)
     connection.send_result(msg["id"], hass.data[DOMAIN].status())
 
 
@@ -189,3 +213,25 @@ async def ws_ai(hass: HomeAssistant, connection: websocket_api.ActiveConnection,
         for entry in entries:
             await hass.config_entries.async_remove(entry.entry_id)
     connection.send_result(msg["id"], hass.data[DOMAIN].status())
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_screen/app", vol.Required("on"): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_app(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Open the home screen to people's own phones, or close it."""
+    home: Home = hass.data[DOMAIN]
+    home.data = {**home.data, "app": msg["on"]}
+    await home.store.async_save(home.data)
+    connection.send_result(msg["id"], home.status())
+    if home.door and not msg["on"]:
+        home.door.close_screens()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_screen/update"})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_update(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Ask the updater on the phone to look for a new version now."""
+    await hass.async_add_executor_job(hass.data[DOMAIN].wanted.touch)
+    connection.send_result(msg["id"])

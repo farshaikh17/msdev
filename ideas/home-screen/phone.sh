@@ -55,55 +55,24 @@ YAML
 [ -f "$base/config/automations.yaml" ] || echo '[]' > "$base/config/automations.yaml"
 touch "$base/config/scripts.yaml" "$base/config/scenes.yaml"
 here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
-if [ -f "$here/install.sh" ]; then sh "$here/install.sh" "$base/config" >/dev/null
-else curl -fsSL "https://raw.githubusercontent.com/farshaikh17/msdev/$BRANCH/ideas/home-screen/install.sh" -o "$base/install.sh" || stop "The download stopped. Check the Wi-Fi and run this again."
-  HOME_SCREEN_BRANCH="$BRANCH" sh "$base/install.sh" "$base/config" >/dev/null
+if [ ! -f "$here/home.sh" ]; then
+  rm -rf "$base/new"; mkdir -p "$base/new"
+  curl -fsSL "https://codeload.github.com/farshaikh17/msdev/tar.gz/refs/heads/$BRANCH" | tar -xz -C "$base/new" --strip-components=1 || stop "The download stopped. Check the Wi-Fi and run this again."
+  here="$base/new/ideas/home-screen"
 fi
+printf '%s\n' "$BRANCH" > "$base/branch"
+sh "$here/install.sh" "$base/config" >/dev/null
 
 say "4 of 4. Making it start by itself"
-cat > "$PREFIX/bin/home" <<EOF2
-#!/data/data/com.termux/files/usr/bin/sh
-# Your home's server. Type: home start, home stop, home restart, home status, home log or home update
-BASE="$base"; IMAGE="$IMAGE"; BRANCH="$BRANCH"
-EOF2
-cat >> "$PREFIX/bin/home" <<'EOF2'
-PIDS="$BASE/running"
-up() { curl -s -o /dev/null -m 5 http://127.0.0.1:8123/manifest.json; }
-alive() { [ -f "$PIDS" ] && kill -0 "$(cat "$PIDS")" 2>/dev/null; }
-address() { python3 -c 'import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(("192.0.2.1", 9)); print(s.getsockname()[0])' 2>/dev/null; }
-serve() {
-  echo $$ > "$PIDS"
-  child=""
-  trap 'rm -f "$PIDS"; [ -z "$child" ] || kill "$child" 2>/dev/null; wait; exit 0' TERM INT
-  while :; do
-    # Other screens in the home need this phone's address, and it can change.
-    ip=$(address); [ -z "$ip" ] || echo "http://$ip:8123" > "$BASE/config/www/home-screen/address.txt"
-    proot-distro login homeassistant --bind "$BASE/config:/config" --bind "$BASE/media:/media" \
-      --env "TZ=$(getprop persist.sys.timezone 2>/dev/null || echo UTC)" -- python3 -m homeassistant --config /config > "$BASE/last.log" 2>&1 &
-    child=$!; wait "$child"
-    # Home Assistant leaves when asked to restart; Android may also stop it. Either way, start again.
-    sleep 5
-  done
-}
-case "${1:-status}" in
-  serve) serve ;;
-  start) termux-wake-lock 2>/dev/null || true
-    if alive; then echo "Already running"; else nohup "$0" serve >/dev/null 2>&1 & echo "Starting. It takes a minute or two."; fi ;;
-  stop) if alive; then kill "$(cat "$PIDS")"; proot-distro kill homeassistant >/dev/null 2>&1 || true; echo "Stopped"; else echo "It wasn't running"; fi ;;
-  status) if up; then echo "Running. On this phone: http://localhost:8123/local/home-screen/index.html"; echo "On other screens:       http://$(address):8123/local/home-screen/index.html"
-    elif alive; then echo "Starting. If this lasts more than ten minutes, type: home log"; else echo "Not running. Type: home start"; fi ;;
-  log) tail -n 40 "$BASE/last.log" ;;
-  restart) "$0" stop; sleep 5; "$0" start ;;
-  update) "$0" stop
-    proot-distro remove homeassistant && proot-distro clear-cache >/dev/null 2>&1
-    curl -fsSL "https://raw.githubusercontent.com/farshaikh17/msdev/$BRANCH/ideas/home-screen/phone.sh" -o "$BASE/phone.sh" && exec sh "$BASE/phone.sh" ;;
-  *) echo "Type: home start, home stop, home restart, home status, home log or home update" ;;
-esac
-EOF2
+{ printf '#!/data/data/com.termux/files/usr/bin/sh\nBASE="%s"\n' "$base"; cat "$here/home.sh"; } > "$PREFIX/bin/home.new"
+mv "$PREFIX/bin/home.new" "$PREFIX/bin/home"
+rm -rf "$base/new"
 chmod +x "$PREFIX/bin/home"
 # After a restart of the phone (with the Termux:Boot app), and whenever Termux is opened.
 mkdir -p "$HOME/.termux/boot"
 printf '#!/data/data/com.termux/files/usr/bin/sh\nhome start\n' > "$HOME/.termux/boot/home"; chmod +x "$HOME/.termux/boot/home"
+# So the Home app can wake the server when it opens.
+mkdir -p "$HOME/.termux"; grep -qs '^allow-external-apps' "$HOME/.termux/termux.properties" || echo 'allow-external-apps = true' >> "$HOME/.termux/termux.properties"
 grep -qs '^home start' "$HOME/.bashrc" || echo 'home start; home status' >> "$HOME/.bashrc"
 
 # A second run brings new parts, which the server only picks up when it starts.

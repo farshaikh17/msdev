@@ -50,9 +50,10 @@ export class SampleHome extends Hub {
     { ei: "notify.echo_announce", di: "echo", pl: "alexa_devices" }, { ei: "remote.projector", ai: "living", pl: "androidtv_remote" },
   ];
 
-  info = { currency: "INR", components: ["home_screen", "alexa_devices", "google_assistant_sdk"], entries: [{ domain: "alexa_devices", state: "loaded" }, { domain: "google_assistant_sdk", state: "loaded" }, { domain: "tuya", state: "setup_error", title: "Smart Life" }, { domain: "met", state: "loaded" }, { domain: "androidtv_remote", state: "loaded" }], agents: [], ears: null, mouth: null, link: { address: "https://home-link.example.workers.dev", door: "connected", google: "", alexa: false, hidden: [], shown: ["light", "switch", "fan", "climate", "cover", "scene", "media_player", "vacuum"], never: [], restart: false, ai: true } };
-  async setLink(what, c) { const l = this.info.link; this.info.link = what === "door" ? { ...l, address: c.address, door: c.address ? "connected" : "off" } : what === "ai" ? { ...l, ai: c.on } : { ...l, ...c }; this.onChange(); }
+  info = { currency: "INR", components: ["home_screen", "alexa_devices", "google_assistant_sdk"], entries: [{ domain: "alexa_devices", state: "loaded" }, { domain: "google_assistant_sdk", state: "loaded" }, { domain: "tuya", state: "setup_error", title: "Smart Life" }, { domain: "met", state: "loaded" }, { domain: "androidtv_remote", state: "loaded" }], agents: [], ears: null, mouth: null, link: { address: "https://home-link.example.workers.dev", app: true, updates: true, release: "version: 1\nnew: A new look, made for touch.", door: "connected", google: "", alexa: false, hidden: [], shown: ["light", "switch", "fan", "climate", "cover", "scene", "media_player", "vacuum"], never: [], restart: false, ai: true } };
+  async setLink(what, c) { const l = this.info.link; this.info.link = what === "door" ? { ...l, address: c.address, door: c.address ? "connected" : "off" } : what === "ai" ? { ...l, ai: c.on } : what === "app" ? { ...l, app: c.on } : { ...l, ...c }; this.onChange(); }
   async restartServer() {}
+  async update() {}
 
   async start() {
     this.shared.notes = [{ id: "1", text: "Plumber comes at four", from: "Asha", at: Date.now() - 36e5 }];
