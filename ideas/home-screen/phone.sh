@@ -66,6 +66,7 @@ sh "$here/install.sh" "$base/config" >/dev/null
 say "4 of 4. Making it start by itself"
 { printf '#!/data/data/com.termux/files/usr/bin/sh\nBASE="%s"\n' "$base"; cat "$here/home.sh"; } > "$PREFIX/bin/home.new"
 mv "$PREFIX/bin/home.new" "$PREFIX/bin/home"
+cp "$here/app/home.apk" "$base/home.apk"
 rm -rf "$base/new"
 chmod +x "$PREFIX/bin/home"
 # After a restart of the phone (with the Termux:Boot app), and whenever Termux is opened.
@@ -83,5 +84,6 @@ n=0; while ! curl -s -o /dev/null -m 5 http://127.0.0.1:8123/manifest.json; do
   printf .; sleep 5
 done
 say "Done. Your home's server is running on this phone."
-echo "Now open http://localhost:8123 on this phone and create your account."
-echo "Then open the home screen: http://localhost:8123/local/home-screen/index.html"
+echo "Now install the Home app: allow Termux to install apps if Android asks. Open it, and create your account there."
+echo "If nothing opened, type: termux-open ~/${base#"$HOME"/}/home.apk"
+termux-open "$base/home.apk" 2>/dev/null || true

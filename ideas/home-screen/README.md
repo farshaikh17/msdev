@@ -41,7 +41,7 @@ You need an Android phone with 64-bit Android, 3 GB of memory or more and 6 GB f
 curl -fsSL https://raw.githubusercontent.com/farshaikh17/msdev/claude/modest-franklin-satvh2/ideas/home-screen/phone.sh -o phone.sh && sh phone.sh
 ```
 
-4. When it says Done, install the **[Home app](https://raw.githubusercontent.com/farshaikh17/msdev/claude/modest-franklin-satvh2/ideas/home-screen/app/home.apk)**. Android asks whether to trust the browser with installing it. Open it and allow **Run commands in Termux**, which lets it start the server.
+4. When it says Done, it opens the **Home app** for you to install. Android asks whether Termux may install apps: say yes. (The app is also [here](https://raw.githubusercontent.com/farshaikh17/msdev/claude/modest-franklin-satvh2/ideas/home-screen/app/home.apk).) Open it and allow **Run commands in Termux**, which lets it start the server.
 5. Create your account and set your home's location, then press **Back to the home screen** and sign in.
 6. In **Setup, This screen**, press **Make this the phone's main app** and pick Home. From now on the phone opens it by itself, full screen, always on, and turns with the phone.
 
@@ -157,6 +157,7 @@ If it runs Android, open the same address in its browser and use the remote's ar
 ## Good to know
 
 - **What a phone can't do as a server:** Bluetooth, USB sticks such as Zigbee, and finding devices by itself. Things are added by account or by address.
+- On an old phone, update **Android System WebView** and **Chrome** in the Play Store first. They draw this screen.
 - Whatever listens hears your words: the phone's browser sends speech to its maker, and Google or Alexa get what's passed on.
 - A phone that charges forever wears its battery and can make it swell. Turn on its charge limit, remove the case, keep it out of the sun, and check now and then that the back is flat.
 - Browsers stay silent until the screen has been touched once, so tap it after a restart or alarms will ring without sound.

@@ -432,4 +432,6 @@ p.dots { font-size: 1.6em; margin-left: .3em; }
 }
 .small body { font-size: 14.5px; }
 .small .tools .talk { display: none; }
+/* only news fits beside the pages here, not that this is the sample */
+@media (max-width: 700px) and (orientation: landscape) { .status { max-width: 4.2em; line-height: 1.15; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

@@ -115,7 +115,7 @@ export function setupView() {
           flip("sayTimers", "Say timers out loud", "Timers started here are also said by your speakers"),
           setting("Rest after", null, choose("Rest after", [[1, "1 min"], [5, "5 min"], [15, "15 min"], [0, "Never"]], me.restAfter, (v) => { remember({ restAfter: v }); S.draw(); })),
           setting("Dim at night", null, choose("Night", [[21, "From 9"], [22, "From 10"], [23, "From 11"], [-1, "Never"]], me.nightFrom, (v) => { remember({ nightFrom: v }); S.draw(); }))),
-        shell && [el("p", { class: "note" }, shell.hasInfrared() ? "This phone has an infrared blaster, so it can act as a remote control." : "This phone has no infrared blaster."),
+        shell && [el("p", { class: "note" }, shell.hasInfrared() ? "This phone has an infrared blaster. It can become a remote control later." : "This phone has no infrared blaster."),
           el("div", { class: "pick" }, button("Make this the phone's main app", () => shell.settings("home")), button("Phone settings", () => shell.settings("")))],
         el("div", { class: "pick" },
           !shell && !small && innerWidth > 700 && button("Open as a small window", () => S.popOut()),
