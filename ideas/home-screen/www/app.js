@@ -368,8 +368,8 @@ function welcome(found, problem) {
   app.className = "welcome-view";
   app.replaceChildren(el("div", {},
     el("h1", {}, "Your home, on one screen"),
-    el("p", {}, problem || (found ? "Sign in once with your Home Assistant account. This screen will stay signed in." : "Home Assistant isn't running here yet, so there's nothing to control. You can still look around.")),
-    found && el("button", { class: "go", onclick: signIn }, "Sign in"),
+    el("p", {}, problem || (found === "new" ? "Your home's server is running. Start by making your account: a name and a password that only you know." : found ? "Sign in once with your Home Assistant account. This screen will stay signed in." : "Home Assistant isn't running here yet, so there's nothing to control. You can still look around.")),
+    found && el("button", { class: "go", onclick: found === "new" ? () => (location.href = "/onboarding.html") : signIn }, found === "new" ? "Create your account" : "Sign in"),
     el("button", { class: found ? "quiet" : "", onclick: () => begin(SampleHome) }, "Try a sample home")));
 }
 
@@ -380,6 +380,9 @@ document.documentElement.classList.toggle("wall", wall);
 const fresh = new URLSearchParams(location.search);
 if (fresh.has("code")) trustedUntil = Date.now() + 300_000;
 if (document.body.dataset.home === "sample" || fresh.has("sample")) begin(SampleHome);
-else if (await isHomeAssistant()) {
-  try { (await finishSignIn()) ? begin(HomeAssistant) : welcome(true); } catch { welcome(true, "Sign-in didn't finish. Please try again."); }
-} else welcome(false);
+else {
+  const server = await isHomeAssistant();
+  if (server === true) {
+    try { (await finishSignIn()) ? begin(HomeAssistant) : welcome(true); } catch { welcome(true, "Sign-in didn't finish. Please try again."); }
+  } else welcome(server);
+}

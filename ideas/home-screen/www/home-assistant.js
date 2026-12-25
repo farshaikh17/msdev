@@ -9,8 +9,12 @@ const clientId = () => location.origin + "/";
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
 
 /** Is Home Assistant serving this page? */
+/** True when it's there, "new" when nobody has made an account on it yet, false when it isn't there. */
 export async function isHomeAssistant() {
-  try { return (await fetch("/auth/providers", { cache: "no-store" })).ok; } catch { return false; }
+  try {
+    const r = await fetch("/auth/providers", { cache: "no-store" });
+    return r.ok || ((await r.json()).code === "onboarding_required" && "new");
+  } catch { return false; }
 }
 
 export function signIn() {
