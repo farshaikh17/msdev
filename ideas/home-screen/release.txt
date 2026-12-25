@@ -1,3 +1,3 @@
-version: 3
+version: 4
 from: claude/modest-franklin-satvh2
 new: A new look, made for touch. Your plugs, lights and vacuum come across from Smart Life. Open it on any phone or laptop. Updates arrive by themselves.

@@ -39,7 +39,8 @@ button:disabled { opacity: .4; }
 h2 { font-size: 1.2em; font-weight: 650; line-height: 1.2; }
 h3 { font-size: 1em; font-weight: 600; margin: .8em 0 0; }
 
-#app { height: 100dvh; background: linear-gradient(165deg, var(--sky1), var(--sky2) 72%); position: relative; }
+/* vh first: older phones don't know dvh, and without a height nothing scrolls */
+#app { height: 100vh; height: 100dvh; background: linear-gradient(165deg, var(--sky1), var(--sky2) 72%); position: relative; }
 /* lamplight from inside the home, along the bottom of the sky */
 #app::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s; background: radial-gradient(70% 60% at 85% 108%, color-mix(in oklab, var(--a) 30%, #ff5479), transparent 72%), radial-gradient(60% 45% at 15% 112%, color-mix(in oklab, var(--b) 30%, #7a5cff), transparent 72%); }
 .lamps #app::before { opacity: .34; }
@@ -61,7 +62,7 @@ h3 { font-size: 1em; font-weight: 600; margin: .8em 0 0; }
 .pager { grid-area: pager; display: flex; overflow: auto hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior: contain; }
 .pager::-webkit-scrollbar, .faces::-webkit-scrollbar, .scenes::-webkit-scrollbar, .chips::-webkit-scrollbar, .now::-webkit-scrollbar { display: none; }
 .leaf { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; overflow: hidden auto; scrollbar-width: none; padding: var(--gap) max(var(--gap), env(safe-area-inset-right)) max(var(--gap), env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); }
-.view { height: 100dvh; overflow: hidden auto; scrollbar-width: none; padding: max(var(--gap), env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right)) max(calc(var(--gap) * 1.5), env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); }
+.view { height: 100vh; height: 100dvh; overflow: hidden auto; scrollbar-width: none; padding: max(var(--gap), env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right)) max(calc(var(--gap) * 1.5), env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left)); }
 
 /* ---------- the first page ---------- */
 .front { display: grid; grid-template-columns: minmax(11.5em, 27%) minmax(0, 1fr); gap: calc(var(--gap) * 1.2); height: 100%; }

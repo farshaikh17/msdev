@@ -26,9 +26,11 @@ function laptop() {
 
 /** The version, and how new ones arrive. */
 function about() {
+  const engine = Number(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1]);
+  const old = engine && engine < 111 && el("p", { class: "warn" }, `This phone's web engine is old (${engine}). Update "Android System WebView" in the Play Store, or parts of the screen will look wrong.`);
   const { hub } = S, l = hub.info.link, line = (k) => l?.release?.match(new RegExp(`^${k}: *(.*)$`, "m"))?.[1];
-  if (!l) return el("p", { class: "note" }, "Sign in as the home's owner to see updates here.");
-  return [el("p", {}, `Version ${line("version") || "unknown"}. ${l.updates ? "New versions arrive by themselves." : "Run the install line again to update."}`), line("new") && el("p", { class: "note" }, line("new")),
+  if (!l) return [old, el("p", { class: "note" }, "Sign in as the home's owner to see updates here.")];
+  return [old, el("p", {}, `Version ${line("version") || "unknown"}. ${l.updates ? "New versions arrive by themselves." : "Run the install line again to update."}`), line("new") && el("p", { class: "note" }, line("new")),
     l.restart && el("p", { class: "warn" }, "Part of the new version starts after a restart. That happens by itself at four in the morning."),
     el("div", { class: "pick" }, l.updates && button("Look for an update", async () => { if (await run(() => hub.update(), "Looking. It takes about a minute.")) setTimeout(() => hub.look?.(), 60000); }), l.restart && button("Restart now", () => run(() => hub.restartServer(), "Restarting. Give it a minute."), { "data-key": "restart" }), button("Add a phone", () => { openRow("Your other phones and laptops"); S.go("connect"); }))];
 }
